@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebFlux 스터디</title>
+<style>
+  body { font-family: -apple-system, sans-serif; max-width: 760px; margin: 0 auto; padding: 24px 16px; line-height: 1.6; color: #222; }
+  section { border: 1px solid #ddd; border-radius: 10px; padding: 4px 18px 16px; margin-top: 18px; }
+  button { padding: 8px 14px; border: 0; border-radius: 6px; background: #2563eb; color: #fff; cursor: pointer; margin-right: 6px; }
+  button:disabled { opacity: .5; }
+  pre { background: #f5f5f5; padding: 10px; border-radius: 6px; white-space: pre-wrap; min-height: 1.6em; }
+  .analogy { background: #fff8e1; padding: 8px 12px; border-radius: 6px; }
+  button.sub { background: #6b7280; }
+  input.guess { width: 4em; padding: 4px 6px; }
+  .quick { background: #e8f0fe; padding: 8px 12px; border-radius: 6px; }
+  td, th { border-bottom: 1px solid #eee; padding: 6px 10px; text-align: left; vertical-align: top; }
+</style>
+</head>
+<body>
+<h1>WebFlux 스터디</h1>
+
+<p class="analogy">🧸 <b>식당</b>을 떠올려 보세요. 손님(요청)이 오고, 웨이터(스레드)가 주문을 처리합니다.
+웨이터가 주방 앞에 서서 요리를 기다리면 다른 손님은 밀립니다. 주문만 넣고 돌아다니면 적은 인원으로도 충분합니다.</p>
+
+<p class="quick">⏱ 시간이 없으면 <a href="#exp4"><b>실험 4 (블로킹 vs 논블로킹)</b></a> → <a href="#exp5">실험 5</a> 먼저!</p>
+
+<h2>먼저 알아 둘 말</h2>
+<table>
+  <tr><th>스레드</th><td>코드를 실행하는 일꾼 (웨이터)</td></tr>
+  <tr><th>블로킹</th><td>결과가 올 때까지 일꾼이 멈춰서 기다림</td></tr>
+  <tr><th>논블로킹</th><td>맡겨 두고 다른 일을 하다가, 끝났다는 알림이 오면 이어서 처리</td></tr>
+  <tr><th>이벤트 루프</th><td>알림을 확인하며 도는 소수의 스레드. 이름은 <code>reactor-http-nio-N</code> (Linux에서는 epoll). 이 앱은 <b>2개</b>만 사용</td></tr>
+  <tr><th>Mono / Flux</th><td>나중에 올 결과를 담는 상자. Mono는 0~1개, Flux는 0개 이상</td></tr>
+  <tr><th>구독</th><td>상자를 열어 실제 실행을 시작하는 것</td></tr>
+</table>
+
+<section>
+  <h2>실험 1. Mono</h2>
+  <p>결과 하나를 돌려줍니다. <b>볼 것:</b> 어떤 스레드가 처리했는지. 가벼운 작업이라 요청을 받은 스레드가 그대로 끝냅니다(두 이름이 같음). 실험 4의 논블로킹과 비교해 보세요.</p>
+  <button onclick="runMono(this)">요청 보내기</button>
+  <pre id="out-mono"></pre>
+</section>
+
+<section>
+  <h2>실험 2. Flux</h2>
+  <p class="analogy">코스 요리처럼, 다 모아서 주지 않고 준비되는 대로 하나씩 냅니다.</p>
+  <p><b>볼 것:</b> 0.5초마다 한 줄씩 도착하는지, 어떤 스레드가 보내는지.</p>
+  <button onclick="runFlux(this)">받아 보기</button>
+  <pre id="out-flux"></pre>
+</section>
+
+<section>
+  <h2>실험 3. 구독해야 실행된다</h2>
+  <p class="analogy">레시피는 적어 두기만 하면 요리가 되지 않습니다. 요리를 시작하는 것이 <b>구독</b>입니다.</p>
+  <pre>Mono&lt;Integer&gt; mono = Mono.fromSupplier(count::incrementAndGet);  // 실행할 때마다 1 증가
+Mono&lt;Integer&gt; twice = mono.then(mono);   // 조립만 함 (mono를 두 번 구독하는 파이프라인)
+String before = "조립만 하고 구독 전 실행 횟수: " + count.get();   // 이 시점의 count는?
+return twice
+    .map(n -> before + "\n두 번 구독 후 실행 횟수: " + count.get());  // 이때 count는?</pre>
+  <button onclick="runText(this, 'lazy', 'out-lazy')">결과 보기</button>
+  <pre id="out-lazy"></pre>
+</section>
+
+<section id="exp4">
+  <h2>실험 4. 블로킹 vs 논블로킹</h2>
+  <p>1초 걸리는 요청 <b>6개를 동시에</b> 보냅니다. 웨이터(이벤트 루프)는 2명입니다.</p>
+  <p><b>누르기 전에 예상해 보세요.</b> 6개가 전부 끝나기까지 몇 초일까요?</p>
+  <p>블로킹 <input class="guess" id="guess-blocking" aria-label="블로킹 예상 시간(초)" type="number" min="0" step="0.5"> 초 ·
+     논블로킹 <input class="guess" id="guess-non-blocking" aria-label="논블로킹 예상 시간(초)" type="number" min="0" step="0.5"> 초</p>
+  <pre>// 블로킹: 이벤트 루프 스레드가 1초 동안 멈춤
+Mono.fromCallable(() -&gt; { Thread.sleep(1000); return new Result(received, threadName()); })
+
+// 논블로킹: 1초 뒤에 알려 달라고 예약만 하고 스레드를 놓아줌
+Mono.delay(Duration.ofSeconds(1)).map(tick -&gt; new Result(received, threadName()))</pre>
+  <button onclick="runMany(this, 'blocking', 'out-load', 'guess-blocking', 3)">Thread.sleep (블로킹)</button>
+  <button onclick="runMany(this, 'non-blocking', 'out-load', 'guess-non-blocking', 1)">Mono.delay (논블로킹)</button>
+  <button class="sub" onclick="clearOut('out-load')">지우기</button>
+  <pre id="out-load"></pre>
+  <details>
+    <summary>결과 해석</summary>
+    <p>블로킹은 스레드 2개가 1초씩 붙잡혀 6개를 차례로 처리하므로 3초 안팎입니다.
+    브라우저 연결이 이벤트 루프 한쪽에 몰리면 4~6초까지 늘 수 있습니다. 또 이벤트 루프가 멈춰 있는 동안에는 새 연결을 받거나 요청을 읽는 일도 밀리므로, 요약이 고르게 나뉘어도 3초보다 더 걸릴 수 있습니다. 이것도 학습 포인트입니다. 스레드별 요약에서 한쪽만 바쁜지 확인하고, 페이지를 새로고침한 뒤 다시 실행해 보세요.
+    논블로킹은 예약만 하고 스레드를 놓아주므로 1초 안팎입니다.
+    논블로킹 결과의 <code>finishedBy</code>가 <code>parallel-N</code>인 것은 <code>Mono.delay</code>의 타이머 스레드가 이어받기 때문입니다.</p>
+  </details>
+</section>
+
+<section id="exp5">
+  <h2>실험 5. 블로킹 코드를 꼭 써야 할 때</h2>
+  <p class="analogy">오래 걸리는 일은 전담 직원에게 넘기고, 웨이터는 홀로 돌아갑니다.</p>
+  <p>JDBC 조회처럼 멈출 수밖에 없는 코드는 <code>subscribeOn(Schedulers.boundedElastic())</code>로 별도 스레드 풀에 넘깁니다.
+  <b>볼 것:</b> <code>Thread.sleep</code>을 쓰는데도 1초 안팎인지, <code>finishedBy</code> 이름.</p>
+  <pre>Mono.fromCallable(() -&gt; { Thread.sleep(1000); return new Result(received, threadName()); })  // 4의 블로킹과 같은 코드
+    .subscribeOn(Schedulers.boundedElastic())                                                    // 이 한 줄만 추가</pre>
+  <button onclick="runMany(this, 'offload', 'out-offload')">6개 동시 요청</button>
+  <button class="sub" onclick="clearOut('out-offload')">지우기</button>
+  <pre id="out-offload"></pre>
+</section>
+
+<section>
+  <h2>실험 6. 연산자</h2>
+  <p class="analogy">조리 라인처럼, 상자 속 값이 단계를 지나며 바뀝니다. <b>코드를 보고 결과를 먼저 예상</b>하세요.</p>
+<div>
+  <h3>map · filter</h3>
+  <p>filter는 조건에 맞는 것만 통과, map은 값을 바꿉니다. (collectList는 여러 값을 목록 하나로 모음)</p>
+  <pre>Flux.range(1, 6)          // 1~6
+    .filter(n -> n % 2 == 0)
+    .map(n -> n * 10)
+    .collectList()
+    .map(Object::toString)   // 화면에 글자로 보여주려고 문자열로 바꿈</pre>
+  <button onclick="runText(this, 'op/map', 'out-map')">결과 보기</button>
+  <pre id="out-map"></pre>
+</div>
+<div>
+  <h3>flatMap</h3>
+  <p>바꾼 결과가 또 Mono일 때 이어 붙입니다. findName(id)는 Mono를 돌려줍니다.</p>
+  <pre>Mono.just(7)
+    .flatMap(id -> findName(id))   // "user-" + id</pre>
+  <button onclick="runText(this, 'op/flatmap', 'out-flatmap')">결과 보기</button>
+  <pre id="out-flatmap"></pre>
+</div>
+<div>
+  <h3>zip</h3>
+  <p>두 결과가 모두 오면 합칩니다.</p>
+  <pre>Mono.zip(Mono.just("kim"), Mono.just(100))
+    .map(t -> t.getT1() + ":" + t.getT2())</pre>
+  <button onclick="runText(this, 'op/zip', 'out-zip')">결과 보기</button>
+  <pre id="out-zip"></pre>
+</div>
+<div>
+  <h3>onErrorResume</h3>
+  <p>에러가 나면 다른 상자로 바꿉니다.</p>
+  <pre>Mono.&lt;String&gt;error(new IllegalStateException("조회 실패"))
+    .onErrorResume(e -> Mono.just("기본값"))</pre>
+  <button onclick="runText(this, 'op/error', 'out-error')">결과 보기</button>
+  <pre id="out-error"></pre>
+</div>
+</section>
+
+<script>
+// 컨트롤러의 값과 같아야 함: flux().take(5), 동시 요청 6개
+const FLUX_COUNT = 5;
+const $ = id => document.getElementById(id);
+
+// /api/ 아래를 호출하고, 성공이 아니면 어떤 요청이 몇 번으로 실패했는지 에러로 던짐
+async function get(path) {
+  const res = await fetch('/api/' + path, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`/api/${path} → HTTP ${res.status}`);
+  return res;
+}
+
+// 버튼을 잠그고 요청한 뒤 결과를 칸에 표시. format은 응답을 글자로 바꾸는 함수
+async function show(btn, path, outId, format) {
+  btn.disabled = true;
+  try {
+    const res = await get(path);
+    $(outId).textContent = await format(res);
+  } catch (e) {
+    $(outId).textContent = '요청 실패: ' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+const runMono = btn => show(btn, 'mono', 'out-mono', async res => {
+  const r = await res.json();
+  return `receivedBy: ${r.receivedBy}\nfinishedBy: ${r.finishedBy}`;
+});
+
+const runText = (btn, path, outId) => show(btn, path, outId, res => res.text());
+
+function runFlux(btn) {
+  btn.disabled = true;
+  const out = $('out-flux');
+  out.textContent = '';
+  const source = new EventSource('/api/flux');
+  const start = performance.now();
+  let received = 0;
+  let finished = false;
+  // 서버가 5개를 모두 보낸 뒤 done 이벤트를 보냄. 이것을 받아야 정상 종료
+  source.addEventListener('done', () => {
+    finished = received === FLUX_COUNT;   // done이 와도 다 받았는지 확인
+    source.close();
+    if (!finished) out.textContent += `요청 실패: ${received}/${FLUX_COUNT}개만 받았습니다\n`;
+    btn.disabled = false;
+  });
+  source.onmessage = e => {
+    received++;
+    out.textContent += `${((performance.now() - start) / 1000).toFixed(1)}초  ${e.data}\n`;
+  };
+  // done 없이 error가 오면 비정상. 닫지 않으면 브라우저가 자동으로 다시 연결함
+  source.onerror = () => {
+    source.close();
+    if (!finished) out.textContent += `요청 실패: ${received}/${FLUX_COUNT}개만 받고 끊겼습니다\n`;
+    btn.disabled = false;
+  };
+}
+
+function clearOut(outId) { $(outId).textContent = ''; }
+
+async function runMany(btn, path, outId, guessId, ideal) {
+  const buttons = btn.parentElement.querySelectorAll('button');
+  buttons.forEach(b => b.disabled = true);
+  const out = $(outId);
+  // 예상 칸(guessId)과 이론값(ideal)이 모두 있을 때만 채점
+  const guess = guessId && ideal != null ? parseFloat($(guessId).value) : NaN;
+  out.textContent += `[${path}] 6개 보냄...\n`;
+  const start = performance.now();
+  const elapsed = () => (performance.now() - start) / 1000;
+  const done = [];
+  try {
+    // allSettled: 하나가 실패해도 나머지가 모두 끝난 뒤에 버튼을 풀어 결과가 섞이지 않게 함
+    const settled = await Promise.allSettled([1, 2, 3, 4, 5, 6].map(async n => {
+      const res = await get(`${path}?n=${n}`);
+      const r = await res.json();
+      const t = elapsed();
+      done.push({ n, t, ...r });
+      out.textContent += `  #${n} ${t.toFixed(1)}초  ${r.receivedBy} → ${r.finishedBy}\n`;
+    }));
+    const failed = settled.filter(x => x.status === 'rejected');
+    if (failed.length) {
+      out.textContent += `  요청 실패 ${failed.length}개: ${failed[0].reason.message}\n`
+        + `  (성공한 ${done.length}개는 위에 표시됨)\n\n`;
+      return;
+    }
+    // 요청을 받은 스레드별로 묶어서 보여줌: 스레드가 2개뿐이라는 것이 드러남
+    out.textContent += `  ── 요청을 받은 스레드별 ──\n`;
+    const byThread = {};
+    done.forEach(d => (byThread[d.receivedBy] ??= []).push(d));
+    Object.keys(byThread).sort().forEach(name => {
+      const list = byThread[name].sort((a, b) => a.t - b.t)
+        .map(d => `#${d.n}(${d.t.toFixed(1)}초)`).join(' ');
+      out.textContent += `  ${name}: ${list}\n`;
+    });
+    const total = elapsed();
+    out.textContent += `  전체 ${total.toFixed(1)}초`;
+    if (guessId) {
+      if (isNaN(guess)) {
+        out.textContent += `  (예상을 입력하지 않아 채점은 건너뜀. 다음엔 누르기 전에 적어 보세요)`;
+      } else {
+        // 판정을 하나로 합치지 않고 둘을 따로 보여 줌
+        const mark = (a, b) => Math.abs(a - b) <= 0.5 ? '✅' : '❌';
+        out.textContent += `\n  내 예상 ${guess}초 → 이론값 ${ideal}초(스레드 2개로 고르게 나뉠 때) ${mark(guess, ideal)}`
+          + ` · 이번 실제 ${total.toFixed(1)}초 ${mark(guess, total)}`;
+        if (Math.abs(total - ideal) > 1) {
+          out.textContent += `\n  ⚠ 실제가 이론값과 다릅니다. 연결이 한쪽 스레드에 몰렸을 수 있으니 위 스레드별 요약을 보고, 새로고침 후 다시 실행해 보세요.`;
+        }
+      }
+    }
+    out.textContent += `\n\n`;
+  } catch (e) {
+    out.textContent += `  요청 실패: ${e.message}\n`;
+  } finally {
+    buttons.forEach(b => b.disabled = false);
+  }
+}
+</script>
+</body>
+</html>

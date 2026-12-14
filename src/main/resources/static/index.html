@@ -30,7 +30,7 @@
   <tr><th>스레드</th><td>코드를 실행하는 일꾼 (웨이터)</td></tr>
   <tr><th>블로킹</th><td>결과가 올 때까지 일꾼이 멈춰서 기다림</td></tr>
   <tr><th>논블로킹</th><td>맡겨 두고 다른 일을 하다가, 끝났다는 알림이 오면 이어서 처리</td></tr>
-  <tr><th>이벤트 루프</th><td>알림을 확인하며 도는 소수의 스레드. 이름은 <code>reactor-http-nio-N</code> (Linux에서는 epoll). 이 앱은 <b>2개</b>만 사용</td></tr>
+  <tr><th>이벤트 루프</th><td>알림을 확인하며 도는 소수의 스레드. 이름은 <code>reactor-http-nio-N</code> (환경에 따라 nio 대신 epoll일 수 있음). 이 앱은 <b>2개</b>만 사용</td></tr>
   <tr><th>Mono / Flux</th><td>나중에 올 결과를 담는 상자. Mono는 0~1개, Flux는 0개 이상</td></tr>
   <tr><th>구독</th><td>상자를 열어 실제 실행을 시작하는 것</td></tr>
 </table>

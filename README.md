@@ -30,6 +30,7 @@ Spring WebFlux를 직접 돌려 보며 익히는 **스터디용** 프로젝트.
 
 ## 필요
 - **JDK 17** (`run.command`가 17로 고정. JDK 25는 Gradle 8.14가 지원하지 않음)
-- 테스트를 직접 돌릴 때도 17로: `JAVA_HOME=$(/usr/libexec/java_home -v 17) ./gradlew test`
-- macOS (`run.command`가 `java_home`, `open`을 사용)
+- 테스트를 직접 돌릴 때도 17로: `JAVA_HOME=<JDK17 경로> ./gradlew test` (맥: `$(/usr/libexec/java_home -v 17)`, Ubuntu: `/usr/lib/jvm/java-17-openjdk-amd64`)
+- macOS 또는 Linux(Ubuntu). JDK 17 설치: `sudo apt install openjdk-17-jdk`
+- 브라우저가 자동으로 안 열리면(서버 환경 등) 터미널에 나온 주소를 직접 여세요
 - 첫 실행은 인터넷 연결

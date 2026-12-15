@@ -7,6 +7,9 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.server.ResponseStatusException;
 
+import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
+import org.springframework.mock.web.server.MockServerWebExchange;
+
 import reactor.test.StepVerifier;
 
 /**
@@ -15,7 +18,9 @@ import reactor.test.StepVerifier;
  */
 class ExerciseTest {
 
-    private final LabController controller = new LabController();
+    // MonitorHub는 공장 현황판 방송용. 꼬리표(?run=) 없는 가짜 요청을 넘기면 방송하지 않음
+    private final LabController controller = new LabController(new MonitorHub());
+    private final MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/"));
 
     // 실험 1
     @Test
@@ -51,7 +56,7 @@ class ExerciseTest {
     // 실험 4-B: 예약만 하고 스레드를 놓아줌. 1초 전엔 결과가 없고 1초가 되면 나옴
     @Test
     void 논블로킹은_1초_예약_뒤에_결과() {
-        StepVerifier.withVirtualTime(controller::nonBlocking)
+        StepVerifier.withVirtualTime(() -> controller.nonBlocking(exchange))
                 .expectSubscription()
                 .expectNoEvent(Duration.ofMillis(900))
                 .thenAwait(Duration.ofMillis(100))

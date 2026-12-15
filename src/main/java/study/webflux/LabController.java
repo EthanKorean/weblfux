@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.server.ServerWebExchange;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -19,6 +20,13 @@ import reactor.core.scheduler.Schedulers;
 @RestController
 @RequestMapping("/api")
 public class LabController {
+
+    // 공장 현황판에 "지금 이 단계"를 알리는 용도. 실험 내용과는 상관없음 (hub.stage(...) 줄은 무시하고 읽어도 됨)
+    private final MonitorHub hub;
+
+    public LabController(MonitorHub hub) {
+        this.hub = hub;
+    }
 
     /**
      * receivedBy: 요청을 받은 스레드(핸들러 호출 시점), finishedBy: 결과를 만든 스레드(실행 시점).
@@ -60,25 +68,29 @@ public class LabController {
 
     // 실험 4-A. 나쁜 예: 이벤트 루프 스레드를 1초 동안 붙잡음
     @GetMapping("/blocking")
-    public Mono<Result> blocking() {
+    public Mono<Result> blocking(ServerWebExchange exchange) {
         String received = threadName();
-        return slowCall(received);
+        return slowCall(received, exchange);
     }
 
     // 실험 4-B. 좋은 예: 1초 뒤에 알려 달라고 예약만 하고 스레드는 놓아줌
     @GetMapping("/non-blocking")
-    public Mono<Result> nonBlocking() {
+    public Mono<Result> nonBlocking(ServerWebExchange exchange) {
         String received = threadName();
         return Mono.delay(Duration.ofSeconds(1))
-                .map(tick -> new Result(received, threadName()));
+                .doOnSubscribe(s -> hub.stage(exchange, "waiting"))   // 타이머만 걸고 스레드는 돌려보냄
+                .map(tick -> {
+                    hub.stage(exchange, "resumed");                    // 타이머 스레드(parallel-N)가 깨워서 이어감
+                    return new Result(received, threadName());
+                });
     }
 
     // 실험 5. 블로킹 코드를 피할 수 없을 때: 전용 스레드 풀로 넘김
     @GetMapping("/offload")
-    public Mono<Result> offload() {
+    public Mono<Result> offload(ServerWebExchange exchange) {
         String received = threadName();
         // 4-A와 같은 코드. 다른 점은 subscribeOn 한 줄뿐
-        return slowCall(received).subscribeOn(Schedulers.boundedElastic());
+        return slowCall(received, exchange).subscribeOn(Schedulers.boundedElastic());
     }
 
     // 실험 6. 연산자
@@ -101,9 +113,11 @@ public class LabController {
     }
 
     /** 1초 동안 스레드를 붙잡는 블로킹 코드 (실험 4-A, 5 공용) */
-    private Mono<Result> slowCall(String received) {
+    private Mono<Result> slowCall(String received, ServerWebExchange exchange) {
         return Mono.fromCallable(() -> {
+            hub.stage(exchange, "blocking");        // 지금 스레드가 1초 동안 붙잡힘
             Thread.sleep(1000);
+            hub.stage(exchange, "blocking-done");
             return new Result(received, threadName());
         });
     }

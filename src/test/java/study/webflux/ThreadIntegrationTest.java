@@ -25,7 +25,8 @@ import reactor.netty.resources.LoopResources;
  * 실제 서버(Netty)를 띄워서 어느 스레드가 일하는지 확인합니다. 화면의 실험 4·5가 말하는 내용 그대로입니다.
  * 클라이언트는 서버와 다른 스레드 풀을 써야 합니다. 같은 풀(2개)을 쓰면 서버가 블로킹될 때 클라이언트도 멈춥니다.
  */
-@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+// HTTP/2·3 서버(고정 포트 8443 등)는 이 테스트와 상관없어 끄고, 현황판 방송은 남는 포트를 쓴다 (실행 중인 앱과 포트가 겹치지 않게)
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {"study.tls.enabled=false", "study.monitor.port=0"})
 class ThreadIntegrationTest {
 
     static {

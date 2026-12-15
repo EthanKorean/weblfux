@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HTTP/2 스터디</title>
+<link rel="stylesheet" href="/common.css">
+<script src="/nav.js"></script>
+<script src="/factory.js"></script>
+</head>
+<body data-page="http2">
+<nav class="menu" id="menu"></nav>
+
+<h1>HTTP/2 <small style="color:var(--muted);font-size:15px">연결 하나로 여러 요청을 동시에</small></h1>
+
+<div class="quick">
+  <b>이 페이지에서 배울 것</b> (약 20분)
+  <br>1. HTTP/1.1과 HTTP/2는 <b>연결을 쓰는 방식</b>이 어떻게 다른가 (실험 1·2)
+  <br>2. 그 차이가 WebFlux의 <b>이벤트 루프 스레드</b>에 어떤 영향을 주는가 (실험 3) ← 가장 중요
+  <br>3. 그래서 HTTP/2에서도 "이벤트 루프를 막지 마라"가 왜 더 중요한가 (실험 4)
+  <br><br>각 실험은 <b>① 예상 → ② 버튼 클릭 → ③ 공장 현황판 관찰 → ④ 해석 읽기</b> 순서로 진행합니다. 예상을 적지 않고 누르면 배우는 게 절반으로 줄어요.
+</div>
+
+<section>
+  <h2>0. 준비 점검 (처음 한 번)</h2>
+  <p>HTTP/2는 브라우저에서 <b>HTTPS(암호화된 연결)에서만</b> 쓸 수 있습니다. 그래서 이 스터디 서버는 직접 만든 인증서(자체 서명 인증서)를 씁니다.
+  "공인 기관의 보증이 없는 인증서"라서 브라우저가 처음에 <b>"연결이 비공개로 설정되어 있지 않습니다"</b> 같은 경고를 띄우는데, 스터디용이니 <b>고급 → 계속</b>을 누르면 됩니다.</p>
+  <p>이 페이지는 HTTPS 포트 3개를 씁니다. 아래가 모두 <b style="color:var(--done)">✔ 준비됨</b>이어야 실험이 됩니다.</p>
+  <ul class="prep" id="prep"></ul>
+  <button class="sub" onclick="Lab.prepCheck($('prep'))">다시 확인</button>
+  <details>
+    <summary>인증서는 어디서 왔나요?</summary>
+    <p>서버가 처음 켜질 때 <code>certs/</code> 폴더에 인증서가 없으면 <code>scripts/make-cert.sh</code>(openssl)를 자동으로 실행해 만듭니다.
+    이 PC의 IP 주소들이 인증서 안에 들어갑니다. 다른 PC에서 받아 실행하면 그 PC에서 새로 만들어지고, 저장소(git)에는 올라가지 않습니다.</p>
+  </details>
+</section>
+
+<h2>먼저 알아 둘 말</h2>
+<p class="analogy">🧸 <b>식당 전화 주문</b>으로 비유해 봅시다.
+<br><b>HTTP/1.1</b>: 전화 한 통에 주문 <b>하나</b>. 주문한 음식 이야기가 끝나야 다음 주문을 말할 수 있습니다. 그래서 손님(브라우저)은 전화를 여러 대 동시에 걸지만, 예의상 <b>최대 6대</b>까지만 겁니다. 7번째 주문은 전화가 빌 때까지 기다립니다.
+<br><b>HTTP/2</b>: 전화 <b>한 통</b>으로 주문서에 번호를 붙여 여러 주문을 섞어서 동시에 말합니다. "3번 주문 짜장, 5번 주문 짬뽕…" 식당도 번호를 보고 알아서 나눠 처리합니다.</p>
+
+<table>
+  <tr><th>연결 (TCP 연결)</th><td>브라우저와 서버 사이에 깔린 통로. 처음 깔 때 악수(handshake) 비용이 든다. 연결마다 클라이언트 쪽 <b>포트 번호</b>가 다르므로, 현황판에서는 포트 번호로 연결을 구분한다.</td></tr>
+  <tr><th>HTTPS / TLS</th><td>통로를 암호화하는 것. 브라우저는 HTTP/2를 HTTPS에서만 쓴다.</td></tr>
+  <tr><th>ALPN</th><td>TLS 악수 때 "HTTP/2 할 줄 알아?"라고 묻고 정하는 절차. 서버가 <code>h2</code>라고 답하면 HTTP/2로 대화한다.</td></tr>
+  <tr><th>스트림</th><td>HTTP/2 연결 안에서 요청·응답 한 쌍에 붙는 번호표. 연결 하나에 스트림이 수백 개 동시에 있을 수 있다.</td></tr>
+  <tr><th>멀티플렉싱</th><td>여러 스트림을 연결 하나에 섞어서 동시에 주고받는 것. HTTP/2의 핵심.</td></tr>
+  <tr><th>이벤트 루프 (웨이터)</th><td>WebFlux(Netty)에서 요청을 읽고 쓰는 소수의 스레드. 이 앱은 <b>2개</b>. 중요: Netty는 <b>연결 하나를 웨이터 한 명에게 평생 배정</b>한다. 연결이 하나뿐이면 웨이터 한 명이 전부 맡는다.</td></tr>
+</table>
+
+<pre>HTTP/1.1  (연결 6개, 연결마다 한 번에 요청 하나)          HTTP/2  (연결 1개, 스트림 여러 개가 섞여서 동시에)
+브라우저 ══연결 A══> #1 ─── 응답 ─── #7                    브라우저 ══연결 A══> #1 #2 #3 #4 #5 #6 #7 ... (동시에)
+        ══연결 B══> #2 ─── 응답 ─── #8
+        ══연결 C══> #3 ...   (최대 6개, 7번째부터 줄 섬)</pre>
+
+<section id="exp1">
+  <h2>실험 1. 지금 이 페이지는 HTTP/2로 왔을까?</h2>
+  <p>상단 메뉴 오른쪽에 "이 페이지가 온 길"이 보이죠? 이 실험은 <b>브라우저가 본 것</b>과 <b>서버가 본 것</b>을 나란히 확인합니다.</p>
+  <div class="predict">✍ 예상: HTTP/2 서버(이 페이지)와 HTTP/1.1 전용 서버에 각각 요청하면 서버는 어떤 버전으로 받았다고 할까요?</div>
+  <button class="h2" onclick="whoami(this, 'h2')">HTTP/2 서버에 요청</button>
+  <button class="h1" onclick="whoami(this, 'h1')">HTTP/1.1 전용 서버에 요청</button>
+  <pre id="out-who"></pre>
+  <details>
+    <summary>해석</summary>
+    <p>같은 스프링 앱, 같은 컨트롤러인데 <b>들어온 입구(포트)</b>만 다릅니다. 8443 입구는 ALPN에서 <code>h2</code>를 제안하고, 8444 입구는 HTTP/1.1만 압니다.
+    즉 HTTP 버전은 <b>코드가 아니라 연결이 정한다</b>는 것을 확인했습니다. 컨트롤러 코드는 HTTP/1.1이든 2든 똑같습니다.</p>
+  </details>
+</section>
+
+<section id="exp2">
+  <h2>실험 2. 연결 개수: 12개를 동시에 보내면?</h2>
+  <p>1초 걸리는 <b>논블로킹</b> 요청(<code>Mono.delay</code>, 웨이터를 붙잡지 않음) <b>12개를 동시에</b> 보냅니다. 서버 쪽은 똑같고 프로토콜만 다릅니다.</p>
+  <div class="predict">✍ 누르기 전에 예상해 보세요. (힌트: 브라우저는 HTTP/1.1 연결을 서버당 최대 6개까지만 엽니다)
+    <br>HTTP/1.1 → 연결 <input class="guess" id="g2-h1-conn" type="number" min="1"> 개, <input class="guess" id="g2-h1-time" type="number" min="0" step="0.5"> 초
+    <br>HTTP/2 &nbsp;&nbsp;→ 연결 <input class="guess" id="g2-h2-conn" type="number" min="1"> 개, <input class="guess" id="g2-h2-time" type="number" min="0" step="0.5"> 초</div>
+  <div class="predict">🔎 <b>현황판에서 볼 것</b>: ② 연결 칸에 연결이 몇 개 생기는지, ① 브라우저 칸에 남아서 기다리는 요청이 있는지.</div>
+  <button class="h1" onclick="compare(this, 'h1', 'delay', 12, 'g2-h1')">HTTP/1.1로 12개</button>
+  <button class="h2" onclick="compare(this, 'h2', 'delay', 12, 'g2-h2')">HTTP/2로 12개</button>
+  <button class="sub" onclick="clearOut('out-2')">지우기</button>
+  <div class="board-slot"></div>
+  <pre id="out-2"></pre>
+  <details>
+    <summary>해석</summary>
+    <p><b>HTTP/1.1</b>: 브라우저가 연결을 6개까지 열고, 연결 하나에는 한 번에 요청 하나만 보냅니다. 그래서 #1~#6이 먼저 가고, #7~#12는 ① 칸에서 기다렸다가
+    앞 요청이 끝난 연결을 재사용해 다음으로 갑니다. 1초짜리가 두 번에 나뉘니 <b>약 2초, 연결 6개</b>.</p>
+    <p><b>HTTP/2</b>: 연결 <b>1개</b>에 12개 스트림을 동시에 실어 보냅니다. 줄 설 일이 없으니 <b>약 1초</b>.</p>
+    <p>💡 실무 의미: 이미지·스크립트가 수십 개인 웹 페이지에서 HTTP/2가 빠른 이유가 이것입니다. 예전에 쓰던 "도메인 여러 개로 쪼개기(샤딩)", "이미지 한 장으로 합치기(스프라이트)" 같은 꼼수가 HTTP/2에서는 필요 없어졌습니다.</p>
+  </details>
+</section>
+
+<section id="exp3">
+  <h2>실험 3. HTTP/2 + 블로킹 코드 = 웨이터 한 명만 고생한다</h2>
+  <p>이번에는 <b>블로킹</b> 요청(<code>Thread.sleep(1000)</code>, 웨이터를 1초 붙잡음) <b>6개</b>를 보냅니다. WebFlux 기초 페이지의 실험 4와 같은 코드입니다. 거기서는 약 3초였죠.</p>
+  <div class="predict">✍ 예상: HTTP/1.1 <input class="guess" id="g3-h1-time" type="number" min="0" step="0.5"> 초 · HTTP/2 <input class="guess" id="g3-h2-time" type="number" min="0" step="0.5"> 초
+    <br>(힌트: 위 "먼저 알아 둘 말"의 이벤트 루프 설명 — 연결 하나는 웨이터 한 명에게 평생 배정)</div>
+  <div class="predict">🔎 <b>현황판에서 볼 것</b>: ③ 웨이터 칸에서 <b>빨간불이 몇 명</b>에게 들어오는지, 다른 웨이터는 놀고 있는지, ①에서 몇 개가 "읽어 갈 사람이 없음" 상태로 기다리는지.</div>
+  <button class="h1" onclick="compare(this, 'h1', 'blocking', 6, 'g3-h1')">HTTP/1.1로 블로킹 6개</button>
+  <button class="h2" onclick="compare(this, 'h2', 'blocking', 6, 'g3-h2')">HTTP/2로 블로킹 6개</button>
+  <button class="sub" onclick="clearOut('out-3')">지우기</button>
+  <div class="board-slot"></div>
+  <pre id="out-3"></pre>
+  <details>
+    <summary>해석 — 이 스터디에서 가장 중요한 장면</summary>
+    <p><b>HTTP/1.1 (3~4초)</b>: 연결이 6개라서 두 웨이터에게 나뉩니다. 3개씩 고르게 나뉘면 두 명이 동시에 1초씩 3번 멈추니 3초.
+    그런데 Netty는 <b>연결이 생길 때</b> 웨이터를 정하기 때문에, 이전 실험에서 만든 연결을 다시 쓰면 4개·2개처럼 기울 수 있고 그러면 4초가 됩니다.
+    현황판 웨이터 카드의 "받은 요청 N개"로 확인해 보세요. 어느 쪽이든 HTTP/2(6초)보다는 짧습니다.</p>
+    <p><b>HTTP/2 (약 6초)</b>: 연결이 <b>1개</b>이고, 그 연결은 웨이터 한 명에게 배정돼 있습니다. 6개 요청이 전부 <b>같은 웨이터</b>에게 갑니다.
+    그 웨이터가 1초씩 6번 멈추는 동안 <b>다른 웨이터는 놀고 있는데도 도와줄 수가 없습니다</b>. 그래서 6초.</p>
+    <p>💡 결론: HTTP/2는 연결을 적게 쓰는 만큼, 한 연결(한 웨이터)에 일이 몰립니다. 이벤트 루프에서 블로킹 코드를 쓰면
+    HTTP/1.1보다 <b>피해가 더 커집니다</b>. 그 연결을 쓰는 사용자의 모든 요청(이 페이지의 다른 요청 포함)이 같이 멈춥니다.</p>
+  </details>
+</section>
+
+<section id="exp4">
+  <h2>실험 4. 해결책은 HTTP/2에서도 같다</h2>
+  <p>실험 3과 같은 HTTP/2 연결로, WebFlux 기초에서 배운 두 가지 해결책을 써 봅니다.</p>
+  <div class="predict">✍ 예상: 둘 다 몇 초쯤 걸릴까요? 현황판 웨이터 칸에 빨간불이 켜질까요?</div>
+  <button class="h2" onclick="compare(this, 'h2', 'non-blocking', 6, null)">Mono.delay (논블로킹)</button>
+  <button class="h2" onclick="compare(this, 'h2', 'offload', 6, null)">subscribeOn(boundedElastic) (전담 직원)</button>
+  <button class="sub" onclick="clearOut('out-4')">지우기</button>
+  <div class="board-slot"></div>
+  <pre id="out-4"></pre>
+  <details>
+    <summary>해석</summary>
+    <p>둘 다 <b>약 1초</b>입니다. 연결이 하나여도 웨이터가 잠깐 받아서 넘기기만 하고 바로 풀려나기 때문입니다.
+    논블로킹은 ④ <b>타이머 대기</b> 칸으로, boundedElastic은 ④ <b>전담 직원</b> 칸으로 가는 것을 현황판에서 확인하세요.</p>
+    <p>💡 HTTP/2를 켜는 것만으로 빨라지지 않습니다. <b>웨이터를 붙잡지 않는 코드</b>와 만나야 효과가 납니다.</p>
+  </details>
+</section>
+
+<section>
+  <h2>정리</h2>
+  <table>
+    <tr><th></th><th>HTTP/1.1</th><th>HTTP/2</th></tr>
+    <tr><th>연결 수 (브라우저)</th><td>서버당 최대 6개</td><td>보통 1개</td></tr>
+    <tr><th>연결 하나에 동시 요청</th><td>1개 (앞 응답이 끝나야 다음)</td><td>여러 개 (멀티플렉싱)</td></tr>
+    <tr><th>논블로킹 12개</th><td>약 2초</td><td>약 1초</td></tr>
+    <tr><th>블로킹 6개 (웨이터 2명)</th><td>약 3초 (두 웨이터가 나눔)</td><td>약 6초 (한 웨이터에 몰림)</td></tr>
+    <tr><th>남은 약점</th><td>연결 수 제한</td><td>TCP 패킷 하나가 사라지면 연결 안의 모든 스트림이 같이 멈춤 → <a href="/http3.html">HTTP/3</a>에서 해결</td></tr>
+  </table>
+  <details>
+    <summary>확인 질문 1: HTTP/2로 바꿨더니 오히려 느려졌다는 제보가 왔다. 무엇부터 의심할까?</summary>
+    <p>이벤트 루프에서 도는 블로킹 코드(JDBC, 동기 HTTP 클라이언트, <code>Thread.sleep</code>, 파일 I/O 등). 연결이 하나로 줄어 한 웨이터에게 몰리기 때문입니다 (실험 3).</p>
+  </details>
+  <details>
+    <summary>확인 질문 2: 컨트롤러 코드를 HTTP/2용으로 따로 짜야 할까?</summary>
+    <p>아니요. 실험 1에서 본 것처럼 같은 컨트롤러가 HTTP/1.1·2·3를 모두 처리합니다. 프로토콜은 서버 설정(연결)이 정합니다.
+    스프링 부트에서는 <code>server.http2.enabled=true</code>와 SSL 설정이면 켜집니다.</p>
+  </details>
+</section>
+
+<script>
+const $ = id => document.getElementById(id);
+function clearOut(id) { $(id).textContent = ''; }
+
+// 현황판은 페이지에 하나. 실험 버튼을 누르면 그 실험 칸으로 옮겨 온다
+const board = Factory.create(document.createElement('div'));
+document.addEventListener('DOMContentLoaded', () => {
+  board.mount(document.querySelector('#exp2 .board-slot'));
+  Lab.prepCheck($('prep'));
+});
+
+// 'h1' → 8444 (HTTPS, HTTP/1.1 전용), 'h2' → 이 페이지의 서버 (HTTPS, HTTP/2)
+async function apiUrl(which, path) {
+  const info = await Lab.info;
+  // proto 실험 API는 /api/proto/ 아래, WebFlux 기초 API(non-blocking, offload)는 /api/ 아래
+  const full = ['delay', 'blocking', 'whoami'].includes(path) ? '/api/proto/' + path : '/api/' + path;
+  return which === 'h1' ? Lab.urlFor('https:', info.h1Port, full) : Lab.urlFor(location.protocol, location.port, full);
+}
+
+const NAME = { h1: 'HTTP/1.1', h2: 'HTTP/2' };
+
+async function whoami(btn, which) {
+  btn.disabled = true;
+  const out = $('out-who');
+  try {
+    const url = await apiUrl(which, 'whoami');
+    const res = await fetch(url, { cache: 'no-store' });
+    const r = await res.json();
+    // 브라우저가 이 요청에 실제로 쓴 프로토콜 (Resource Timing)
+    const entries = performance.getEntriesByName(url);
+    const seen = entries.length ? Lab.protoName(entries[entries.length - 1].nextHopProtocol) : '(브라우저가 알려 주지 않음)';
+    out.textContent += `[${NAME[which]} 서버에 요청]\n`
+      + `  브라우저가 쓴 프로토콜: ${seen}\n`
+      + `  서버가 받은 프로토콜 : ${r.protocol}\n`
+      + `  연결(클라이언트 포트): ${r.clientPort} · 받은 웨이터: ${r.receivedBy}\n\n`;
+  } catch (e) {
+    out.textContent += `[${NAME[which]}] 요청 실패: ${e.message} → 위 '준비 점검'에서 인증서를 수락했는지 확인하세요\n\n`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/** which 프로토콜로 path를 count개 동시에 보내고 현황판에 그린다. guessPrefix가 있으면 예상과 비교 */
+async function compare(btn, which, path, count, guessPrefix) {
+  const section = btn.closest('section');
+  const buttons = section.querySelectorAll('button');
+  buttons.forEach(b => b.disabled = true);
+  board.mount(section.querySelector('.board-slot'));
+  const out = section.querySelector('pre[id^="out-"]');
+  try {
+    const url = await apiUrl(which, path);
+    const { failed, summary } = await Factory.burst(board, {
+      title: `${NAME[which]}로 ${path} ${count}개 동시`, url, count });
+    const threads = Object.entries(summary.perThread).map(([k, v]) => `${k} ${v}개`).join(', ');
+    out.textContent += `[${NAME[which]} · ${path} × ${count}] 전체 ${summary.total.toFixed(1)}초 · 연결 ${summary.connections}개 · 웨이터별: ${threads}\n`;
+    if (failed.length) out.textContent += `  ⚠ 실패 ${failed.length}개: ${failed[0]}\n`;
+    if (guessPrefix) {
+      const gt = parseFloat(($(guessPrefix + '-time') || {}).value);
+      const gc = parseFloat(($(guessPrefix + '-conn') || {}).value);
+      const mark = (ok) => ok ? '✅' : '❌';
+      const parts = [];
+      if (!isNaN(gt)) parts.push(`시간 예상 ${gt}초 ${mark(Math.abs(gt - summary.total) <= 0.6)}`);
+      if (!isNaN(gc)) parts.push(`연결 예상 ${gc}개 ${mark(gc === summary.connections)}`);
+      out.textContent += parts.length ? `  내 예상: ${parts.join(' · ')}\n` : '  (예상을 적지 않았어요. 다음엔 누르기 전에 적어 보세요)\n';
+    }
+    out.textContent += '\n';
+  } catch (e) {
+    out.textContent += `요청 실패: ${e.message}\n\n`;
+  } finally {
+    buttons.forEach(b => b.disabled = false);
+  }
+}
+</script>
+</body>
+</html>

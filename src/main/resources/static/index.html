@@ -4,24 +4,20 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WebFlux 스터디</title>
-<style>
-  body { font-family: -apple-system, sans-serif; max-width: 760px; margin: 0 auto; padding: 24px 16px; line-height: 1.6; color: #222; }
-  section { border: 1px solid #ddd; border-radius: 10px; padding: 4px 18px 16px; margin-top: 18px; }
-  button { padding: 8px 14px; border: 0; border-radius: 6px; background: #2563eb; color: #fff; cursor: pointer; margin-right: 6px; }
-  button:disabled { opacity: .5; }
-  pre { background: #f5f5f5; padding: 10px; border-radius: 6px; white-space: pre-wrap; min-height: 1.6em; }
-  .analogy { background: #fff8e1; padding: 8px 12px; border-radius: 6px; }
-  button.sub { background: #6b7280; }
-  input.guess { width: 4em; padding: 4px 6px; }
-  .quick { background: #e8f0fe; padding: 8px 12px; border-radius: 6px; }
-  td, th { border-bottom: 1px solid #eee; padding: 6px 10px; text-align: left; vertical-align: top; }
-</style>
+<link rel="stylesheet" href="/common.css">
+<script src="/nav.js"></script>
+<script src="/factory.js"></script>
 </head>
-<body>
-<h1>WebFlux 스터디</h1>
+<body data-page="webflux">
+<nav class="menu" id="menu"></nav>
+<h1>WebFlux 기초 <small style="color:var(--muted);font-size:15px">HTTP/1.1</small></h1>
 
 <p class="analogy">🧸 <b>식당</b>을 떠올려 보세요. 손님(요청)이 오고, 웨이터(스레드)가 주문을 처리합니다.
 웨이터가 주방 앞에 서서 요리를 기다리면 다른 손님은 밀립니다. 주문만 넣고 돌아다니면 적은 인원으로도 충분합니다.</p>
+
+<div class="quick">🏭 <b>공장 현황판</b>: 실험 4·5 버튼을 누르면 아래에 흐름도가 나타나고, 요청(#1~#6)이 단계를 따라 움직입니다.
+<br>① 브라우저가 보냄 → ② 연결(통로)을 지남 → ③ 웨이터(이벤트 루프 스레드)가 받음 → ④ 작업장에서 일함 → ⑤ 완료.
+<br>웨이터 카드에 <b style="color:#86efac">초록불</b>이면 일하는 중, <b style="color:#fca5a5">빨간불</b>이면 멈춰서 아무것도 못 하는 상태입니다. 맨 아래 로그는 "지금 무슨 일이 일어났는지"를 문장으로 알려 줍니다.</div>
 
 <p class="quick">⏱ 시간이 없으면 <a href="#exp4"><b>실험 4 (블로킹 vs 논블로킹)</b></a> → <a href="#exp5">실험 5</a> 먼저!</p>
 
@@ -73,9 +69,13 @@ Mono.fromCallable(() -&gt; { Thread.sleep(1000); return new Result(received, thr
 
 // 논블로킹: 1초 뒤에 알려 달라고 예약만 하고 스레드를 놓아줌
 Mono.delay(Duration.ofSeconds(1)).map(tick -&gt; new Result(received, threadName()))</pre>
+  <div class="predict">🔎 <b>현황판에서 볼 것</b>
+    <br>· 블로킹: 웨이터 2명에게 <b>빨간불</b>이 들어오고, ①에 남은 요청들이 "읽어 갈 사람이 없음" 상태로 기다리는지
+    <br>· 논블로킹: 웨이터는 잠깐 <b>초록불</b>만 켜졌다 꺼지고, 6개 모두 ④ <b>타이머 대기</b> 칸에 한꺼번에 모이는지</div>
   <button onclick="runMany(this, 'blocking', 'out-load', 'guess-blocking', 3)">Thread.sleep (블로킹)</button>
   <button onclick="runMany(this, 'non-blocking', 'out-load', 'guess-non-blocking', 1)">Mono.delay (논블로킹)</button>
   <button class="sub" onclick="clearOut('out-load')">지우기</button>
+  <div class="board-slot"></div>
   <pre id="out-load"></pre>
   <details>
     <summary>결과 해석</summary>
@@ -93,8 +93,11 @@ Mono.delay(Duration.ofSeconds(1)).map(tick -&gt; new Result(received, threadName
   <b>볼 것:</b> <code>Thread.sleep</code>을 쓰는데도 1초 안팎인지, <code>finishedBy</code> 이름.</p>
   <pre>Mono.fromCallable(() -&gt; { Thread.sleep(1000); return new Result(received, threadName()); })  // 4의 블로킹과 같은 코드
     .subscribeOn(Schedulers.boundedElastic())                                                    // 이 한 줄만 추가</pre>
+  <div class="predict">🔎 <b>현황판에서 볼 것</b>: 웨이터는 <b>빨간불 없이</b> 초록불만 잠깐 켜지고, 요청은 ④ <b>전담 직원</b> 칸으로 가서 <code>boundedElastic-N</code>이라는 다른 스레드가 대신 1초를 기다리는지.
+    실험 4의 블로킹과 코드는 같은데 현황판 모양이 어떻게 다른지 비교하세요.</div>
   <button onclick="runMany(this, 'offload', 'out-offload')">6개 동시 요청</button>
   <button class="sub" onclick="clearOut('out-offload')">지우기</button>
+  <div class="board-slot"></div>
   <pre id="out-offload"></pre>
 </section>
 
@@ -199,42 +202,37 @@ function runFlux(btn) {
 
 function clearOut(outId) { $(outId).textContent = ''; }
 
+// 현황판은 페이지에 하나. 실험 버튼을 누르면 그 실험 칸으로 옮겨 온다
+const board = Factory.create(document.createElement('div'));
+document.addEventListener('DOMContentLoaded', () => board.mount(document.querySelector('#exp4 .board-slot')));
+
 async function runMany(btn, path, outId, guessId, ideal) {
   const buttons = btn.parentElement.querySelectorAll('button');
   buttons.forEach(b => b.disabled = true);
+  board.mount(btn.closest('section').querySelector('.board-slot'));
   const out = $(outId);
   // 예상 칸(guessId)과 이론값(ideal)이 모두 있을 때만 채점
   const guess = guessId && ideal != null ? parseFloat($(guessId).value) : NaN;
   out.textContent += `[${path}] 6개 보냄...\n`;
-  const start = performance.now();
-  const elapsed = () => (performance.now() - start) / 1000;
-  const done = [];
   try {
-    // allSettled: 하나가 실패해도 나머지가 모두 끝난 뒤에 버튼을 풀어 결과가 섞이지 않게 함
-    const settled = await Promise.allSettled([1, 2, 3, 4, 5, 6].map(async n => {
-      const res = await get(`${path}?n=${n}`);
-      const r = await res.json();
-      const t = elapsed();
-      done.push({ n, t, ...r });
-      out.textContent += `  #${n} ${t.toFixed(1)}초  ${r.receivedBy} → ${r.finishedBy}\n`;
-    }));
-    const failed = settled.filter(x => x.status === 'rejected');
+    // 6개를 동시에 보내고 현황판에 그림. 하나가 실패해도 나머지가 모두 끝난 뒤에 돌아옴
+    const { results, failed, summary } = await Factory.burst(board, { title: `실험: /api/${path} 6개 동시`, url: `/api/${path}`, count: 6 });
+    results.forEach(r => out.textContent += `  #${r.n} ${r.t.toFixed(1)}초  ${r.receivedBy} → ${r.finishedBy}\n`);
     if (failed.length) {
-      out.textContent += `  요청 실패 ${failed.length}개: ${failed[0].reason.message}\n`
-        + `  (성공한 ${done.length}개는 위에 표시됨)\n\n`;
+      out.textContent += `  요청 실패 ${failed.length}개: ${failed[0]}\n  (성공한 ${results.length}개는 위에 표시됨)\n\n`;
       return;
     }
     // 요청을 받은 스레드별로 묶어서 보여줌: 스레드가 2개뿐이라는 것이 드러남
     out.textContent += `  ── 요청을 받은 스레드별 ──\n`;
     const byThread = {};
-    done.forEach(d => (byThread[d.receivedBy] ??= []).push(d));
+    results.forEach(d => (byThread[d.receivedBy] ??= []).push(d));
     Object.keys(byThread).sort().forEach(name => {
       const list = byThread[name].sort((a, b) => a.t - b.t)
         .map(d => `#${d.n}(${d.t.toFixed(1)}초)`).join(' ');
       out.textContent += `  ${name}: ${list}\n`;
     });
-    const total = elapsed();
-    out.textContent += `  전체 ${total.toFixed(1)}초`;
+    const total = summary.total;
+    out.textContent += `  전체 ${total.toFixed(1)}초 · 연결 ${summary.connections}개`;
     if (guessId) {
       if (isNaN(guess)) {
         out.textContent += `  (예상을 입력하지 않아 채점은 건너뜀. 다음엔 누르기 전에 적어 보세요)`;

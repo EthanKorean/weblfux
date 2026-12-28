@@ -24,6 +24,8 @@ dependencies {
 
 tasks.named('test') {
     useJUnitPlatform()
+    // 테스트 로그가 서버 로그 파일에 섞이지 않게 따로 남긴다
+    systemProperty 'logging.file.name', 'build/test.log'
     testLogging {
         events 'passed', 'failed'
     }

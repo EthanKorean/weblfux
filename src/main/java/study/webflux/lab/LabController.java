@@ -1,4 +1,4 @@
-package study.webflux;
+package study.webflux.lab;
 
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -14,6 +14,7 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
+import study.webflux.monitor.MonitorHub;
 
 @RestController
 @RequestMapping("/api")

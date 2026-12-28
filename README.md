@@ -70,11 +70,14 @@ Spring WebFlux를 직접 돌려 보며 익히는 **스터디용** 프로젝트. 
 - 처음 HTTPS 화면을 열면 브라우저 경고가 뜹니다 → **고급 → 계속**. ② ③ 화면의 "준비 점검"이 수락이 필요한 포트를 알려 줍니다.
 
 ## 구성
-- `LabController.java`: ① 실험 API (`/api/*`)
-- `AdvancedController.java`: ① 5단계(심화) 실험 API (`/api/advanced/*`)
-- `ProtocolController.java`: ② ③ 실험 API (`/api/proto/*`), HTTP/3 자기 호출 클라이언트
-- `ProtocolServers.java`: HTTP/2·HTTP/1.1+TLS·HTTP/3 서버와 현황판 방송 서버를 추가로 띄움, 인증서 자동 생성·점검
-- `MonitorHub.java`, `MonitorFilter.java`: 요청 단계를 현황판으로 방송
+- `lab` 패키지: 실험 API
+  - `LabController`: ① 1~4단계 실험 (`/api/*`)
+  - `AdvancedController`: ① 5단계(심화) 실험 (`/api/advanced/*`)
+  - `ProtocolController`: ② ③ 실험 (`/api/proto/*`), HTTP/3 자기 호출 클라이언트
+- `monitor` 패키지: 요청 현황판
+  - `MonitorHub`, `MonitorFilter`: 요청 단계를 현황판으로 방송
+- `server` 패키지: 추가 서버
+  - `ProtocolServers`: HTTP/2·HTTP/1.1+TLS·HTTP/3 서버와 현황판 방송 서버를 추가로 띄움, 인증서 자동 생성·점검
 - `static/index.html`·`webflux-2~5.html`, `http2*.html`, `http3*.html`: 단계별 화면 / `webflux.js`, `http2.js`, `http3.js`: 실험 버튼 / `factory.js`: 요청 현황판 / `network.js`: 네트워크 바 / `tooltip.js`: 시간 막대 툴팁 / `code.js`: 예제 코드 색칠 / `diagram.js`: 시퀀스 다이어그램·플로우차트 / `nav.js`: 메뉴와 목차 / `common.css`: 다크 테마
 - `docs/학습가이드.md`: 개념 설명
 - `docs/결정기록.md`: 결정 이유와 기각한 대안

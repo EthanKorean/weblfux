@@ -1,4 +1,4 @@
-package study.webflux;
+package study.webflux.monitor;
 
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.http.server.reactive.ServerHttpRequestDecorator;
@@ -39,13 +39,13 @@ public class MonitorFilter implements WebFilter {
     }
 
     /** 서버가 본 HTTP 버전: HTTP/1.1, HTTP/2.0, HTTP/3.0 */
-    static String protocol(ServerHttpRequest request) {
+    public static String protocol(ServerHttpRequest request) {
         HttpServerRequest nativeReq = ServerHttpRequestDecorator.getNativeRequest(request);
         return nativeReq.version().text();
     }
 
     /** 요청이 들어온 연결의 상대(클라이언트) 포트. 연결마다 다르므로 "몇 번째 연결인지" 구분하는 데 씀 */
-    static int clientPort(ServerHttpRequest request) {
+    public static int clientPort(ServerHttpRequest request) {
         return request.getRemoteAddress() != null ? request.getRemoteAddress().getPort() : -1;
     }
 

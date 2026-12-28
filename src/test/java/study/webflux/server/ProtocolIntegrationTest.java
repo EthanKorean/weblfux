@@ -1,4 +1,4 @@
-package study.webflux;
+package study.webflux.server;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -32,6 +32,7 @@ import reactor.netty.http.HttpProtocol;
 import reactor.netty.http.client.HttpClient;
 import reactor.netty.resources.ConnectionProvider;
 import reactor.netty.resources.LoopResources;
+import study.webflux.monitor.MonitorHub;
 
 /**
  * HTTP/2·HTTP/3 화면(http2*.html, http3*.html)이 말하는 내용을 실제 서버로 확인합니다.

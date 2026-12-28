@@ -1,4 +1,4 @@
-package study.webflux;
+package study.webflux.monitor;
 
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;

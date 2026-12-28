@@ -46,6 +46,10 @@
   - 결정 이유, 기각한 대안, 관찰 결과 → `docs/결정기록.md`
 - 개인 메모리(git 제외): 특정 PC의 IP·설치 경로, 개인 취향
 
+### 5. Java 패키지는 하는 일로 나눈다
+- `lab`: 실험 API 컨트롤러 · `monitor`: 요청 현황판 방송 · `server`: HTTP/2·HTTP/3 서버와 인증서
+- DB와 업무 로직이 없으므로 `controller/service/repository`로 나누지 않는다.
+
 ## 환경
 - JDK 25 + Gradle 9.2.1 wrapper. 기본 포트는 8085, 바꾸려면 `--server.port=8000`.
 - 포트: 기본(HTTP/1.1) · 8002 TCP HTTP/2 · 8002 UDP HTTP/3 · 8003 HTTPS HTTP/1.1 전용 · 8001/8004 현황판 방송.

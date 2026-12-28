@@ -1,4 +1,4 @@
-package study.webflux;
+package study.webflux.lab;
 
 import static org.assertj.core.api.Assertions.assertThat;
 

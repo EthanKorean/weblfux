@@ -1,4 +1,4 @@
-package study.webflux;
+package study.webflux.lab;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -21,6 +21,7 @@ import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.util.retry.Retry;
+import study.webflux.monitor.MonitorHub;
 
 /** WebFlux 5단계(심화) 실험 API. webflux.js가 부른다. */
 @RestController

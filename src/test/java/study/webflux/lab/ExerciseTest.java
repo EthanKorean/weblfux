@@ -1,4 +1,4 @@
-package study.webflux;
+package study.webflux.lab;
 
 import java.time.Duration;
 
@@ -11,6 +11,7 @@ import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
 import org.springframework.mock.web.server.MockServerWebExchange;
 
 import reactor.test.StepVerifier;
+import study.webflux.monitor.MonitorHub;
 
 /**
  * 컨트롤러의 실험 결과를 StepVerifier로 확인하는 참고용 예제.

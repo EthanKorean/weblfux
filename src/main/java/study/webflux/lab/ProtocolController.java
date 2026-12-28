@@ -28,10 +28,11 @@ import study.webflux.server.ProtocolServers;
 /**
  * HTTP/2·HTTP/3 실험 API. http2.js, http3.js가 부른다.
  * 비교용 HTTP/1.1 서버(다른 포트)에서도 부를 수 있도록 CORS를 연다.
+ * exposedHeaders: 다른 포트에서 받은 응답 헤더도 네트워크 바가 읽을 수 있게 한다.
  */
 @RestController
 @RequestMapping("/api/proto")
-@CrossOrigin(origins = "*")
+@CrossOrigin(origins = "*", exposedHeaders = "*")
 public class ProtocolController {
 
     /**

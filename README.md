@@ -22,6 +22,8 @@ Spring WebFlux를 직접 돌려 보며 익히는 **스터디용** 프로젝트. 
 - 화면 아래에 고정된 바. 누르면 개발자도구의 네트워크 탭처럼 요청별 시간이 펼쳐집니다.
 - 요청 현황판은 서버가 처리하는 모습을, 네트워크 바는 브라우저가 보내고 받는 모습을 보여 줍니다.
 - 시간과 프로토콜은 브라우저가 잰 값, 연결 번호는 서버가 알려 준 클라이언트 포트입니다.
+- 줄에 마우스를 올리면 요청·응답의 헤더와 바디가, 시간 막대에 올리면 구간별 시간이 나옵니다.
+  - 요청 헤더는 서버가 받은 값입니다. `Cookie`와 `Authorization`은 값을 숨깁니다.
 
 ## 실험
 | 화면 | 단계 | # | 주제 | 확인할 것 |
@@ -81,6 +83,7 @@ Spring WebFlux를 직접 돌려 보며 익히는 **스터디용** 프로젝트. 
   - `ProtocolController`: ② ③ 실험 (`/api/proto/*`), HTTP/3 자기 호출 클라이언트
 - `monitor` 패키지: 요청 현황판
   - `MonitorHub`, `MonitorFilter`: 요청 단계를 현황판으로 방송
+  - `RequestHeadersFilter`: 받은 요청 헤더를 응답 헤더로 돌려줌 (네트워크 바 툴팁용)
 - `server` 패키지: 추가 서버
   - `ProtocolServers`: HTTP/2·HTTP/1.1+TLS·HTTP/3 서버와 현황판 방송 서버를 추가로 띄움, 인증서 자동 생성·점검
 - `static/index.html`·`webflux-2~5.html`, `http2*.html`, `http3*.html`: 단계별 화면 / `webflux.js`, `http2.js`, `http3.js`: 실험 버튼 / `factory.js`: 요청 현황판 / `network.js`: 네트워크 바 / `tooltip.js`: 시간 막대 툴팁 / `code.js`: 예제 코드 색칠 / `diagram.js`: 시퀀스 다이어그램·플로우차트 / `nav.js`: 메뉴와 목차 / `common.css`: 다크 테마

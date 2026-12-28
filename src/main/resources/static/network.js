@@ -2,6 +2,7 @@
 //
 // - 시간·상태·프로토콜: 브라우저의 Resource Timing 값 그대로 (PerformanceObserver)
 // - 연결: 브라우저가 알려 주지 않는다. 현황판 방송의 clientPort(서버가 본 클라이언트 포트)를 run·n으로 맞춘다
+// - 헤더와 바디: fetch를 감싸 응답을 복사해 둔다. 요청 헤더는 서버가 받은 값을 응답 헤더로 돌려준다 (RequestHeadersFilter)
 // - 대상: /api/ 요청. 화면이 스스로 보내는 요청(서버 정보, 준비 점검)은 주소에 ?check를 붙여 뺀다
 // factory.js가 방송을 'monitor' 이벤트로 넘겨준다. 모양은 common.css의 .netbar
 (() => {
@@ -18,6 +19,59 @@
     get(k) { try { return localStorage.getItem('netbar.' + k); } catch (e) { return null; } },
     set(k, v) { try { localStorage.setItem('netbar.' + k, v); } catch (e) { /* 기억만 못 할 뿐 */ } },
   };
+
+  // ── 0. 헤더와 바디 ───────────────────────────────────────
+  const ECHO = 'x-study-request-headers';   // 서버가 받은 요청 헤더를 담은 응답 헤더
+  const MAX_BODY = 900;                      // 툴팁에 보여 줄 바디 글자 수
+  const sent = [];                           // 보냈지만 아직 표의 줄과 짝을 맞추지 않은 요청 {url, at, ...}
+
+  const realFetch = window.fetch;
+  window.fetch = (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input, location.href);
+    const answer = realFetch(input, init);
+    if (!url.pathname.startsWith('/api/') || url.searchParams.has('check')) return answer;
+    const io = { url: url.href, at: performance.now(), method: (init && init.method) || input.method || 'GET', reqBody: init && init.body };
+    sent.push(io);
+    if (sent.length > MAX_ROWS) sent.shift();
+    answer.then(async res => {
+      io.status = `${res.status} ${res.statusText}`.trim();
+      io.resHeaders = [...res.headers].filter(([name]) => name !== ECHO);
+      try { io.reqHeaders = Object.entries(JSON.parse(decodeURIComponent(res.headers.get(ECHO)))); } catch (e) { /* 없으면 툴팁에 알린다 */ }
+      const body = await res.clone().text();
+      io.size = body.length;
+      io.resBody = pretty(body);
+    }).catch(() => { /* 실패는 부른 쪽이 처리한다 */ });
+    return answer;
+  };
+
+  function pretty(body) {
+    let text = body;
+    try { text = JSON.stringify(JSON.parse(body), null, 2); } catch (e) { /* JSON이 아니면 그대로 */ }
+    return text.length > MAX_BODY ? text.slice(0, MAX_BODY) + `\n… (${(text.length - MAX_BODY).toLocaleString()}자 더 있음)` : text;
+  }
+
+  /** 표의 줄이 된 요청의 헤더와 바디. 주소가 같은 요청이 여럿이면 보낸 시각이 가장 가까운 것 */
+  function takeSent(e) {
+    const same = sent.filter(io => io.url === e.name);
+    if (!same.length) return null;
+    const io = same.reduce((a, b) => Math.abs(b.at - e.startTime) < Math.abs(a.at - e.startTime) ? b : a);
+    sent.splice(sent.indexOf(io), 1);
+    return io;
+  }
+
+  /** 줄 하나의 헤더와 바디 */
+  function headersOf(r) {
+    const io = r.io;
+    const title = (r.n ? `#${r.n} ` : '') + (io ? io.method + ' ' : '') + r.path + (io && io.status ? ' → ' + io.status : '');
+    if (!io) return { title, notes: ['헤더와 바디를 볼 수 없는 요청이다.', 'SSE를 받는 EventSource는 헤더를 화면 코드에 알려 주지 않는다.'] };
+    if (!io.resHeaders) return { title, notes: ['응답을 받지 못해 헤더와 바디가 없다.'] };
+    return { title, parts: [
+      { title: '요청 헤더 (서버가 받은 값)', pairs: io.reqHeaders, note: io.reqHeaders ? '' : '서버가 알려 주지 않았다.' },
+      { title: '응답 헤더', pairs: io.resHeaders },
+      { title: '요청 바디', text: io.reqBody ? pretty(String(io.reqBody)) : null, note: io.reqBody ? '' : `없음 (${io.method} 요청)` },
+      { title: '응답 바디', text: io.resBody || null, note: io.resBody ? '' : io.size === 0 ? '없음' : '받는 중' },
+    ] };
+  }
 
   const sec = ms => Tip.time(ms / 1000);
   const el = (tag, cls, text) => {
@@ -42,7 +96,7 @@
       g = { key: id || url.host + url.pathname, path: url.pathname, rows: [], end: 0 };
       groups.push(g);
     }
-    g.rows.push({ e, run, n, path: url.pathname, port: url.port });
+    g.rows.push({ e, run, n, path: url.pathname, port: url.port, io: takeSent(e) });
     g.rows.sort((a, b) => a.n && b.n ? a.n - b.n : a.e.startTime - b.e.startTime);
     g.end = Math.max(g.end, e.responseEnd);
     while (groups.length > 1 && groups.reduce((s, x) => s + x.rows.length, 0) > MAX_ROWS) groups.shift();
@@ -58,7 +112,7 @@
 
   // ── 2. 그리기 ───────────────────────────────────────────
   const COLS = [
-    ['요청', '#번호와 경로'],
+    ['요청', '#번호와 경로. 줄에 마우스를 올리면 헤더와 바디가 나온다'],
     ['상태', 'HTTP 상태 코드'],
     ['프로토콜', '브라우저가 이 요청에 쓴 HTTP 버전'],
     ['연결', '서버가 알려 준 클라이언트 포트 번호. 번호가 같으면 같은 연결이다. 알 수 없으면 -'],
@@ -87,6 +141,10 @@
     ];
     cells.forEach((c, k) => tr.appendChild(el('td', k > 3 ? 'num' : '', c)));
     if (failed || status >= 400) tr.className = 'bad';
+    // 줄(시간 막대 제외)에는 헤더와 바디, 시간 막대에는 구간별 시간을 띄운다. 키보드로는 첫 칸에서 연다
+    tr.cells[0].tabIndex = 0;
+    tr.classList.add('req');
+    tips.set(tr, () => headersOf(r));
     const track = el('div', 'track');
     track.tabIndex = 0;
     track.setAttribute('role', 'img');
@@ -103,7 +161,7 @@
     return tr;
   }
 
-  // 막대 → 툴팁 내용을 만드는 함수
+  // 막대나 줄 → 툴팁 내용을 만드는 함수
   const tips = new WeakMap();
 
   /** 막대 하나의 상세 시간. part는 마우스가 가리키는 구간(queue, wait, recv) */
@@ -146,7 +204,7 @@
   }
 
   function bindTips(body) {
-    const trackOf = e => e.target.closest && e.target.closest('.track');
+    const trackOf = e => e.target.closest && e.target.closest('.track, tr.req');   // 막대가 먼저, 아니면 줄
     const point = e => {
       const track = trackOf(e);
       if (track) Tip.show(e.clientX, e.clientY, tips.get(track)(e.target.tagName === 'I' ? e.target.className : null), track);
@@ -159,10 +217,10 @@
     });
     body.addEventListener('focusin', e => {
       const track = trackOf(e);
-      if (!track || !track.matches(':focus-visible')) return;
+      if (!track || !e.target.matches(':focus-visible')) return;
       // 화면 밖 막대로 옮기면 표가 스크롤되면서 툴팁이 닫히므로, 스크롤이 끝난 다음에 띄운다
       setTimeout(() => {
-        if (document.activeElement !== track) return;
+        if (document.activeElement !== e.target) return;
         const b = track.getBoundingClientRect();
         Tip.show(b.left + 20, b.bottom - 6, tips.get(track)(null), track);
       }, 80);
@@ -182,7 +240,7 @@
     ui.empty.hidden = !!last;
     ui.table.hidden = !last;
     if (!isOpen()) return;
-    if ([...ui.body.querySelectorAll('.track')].some(t => Tip.owns(t))) Tip.hide();   // 표를 다시 그리면 막대가 바뀐다
+    if ([...ui.body.querySelectorAll('.track, tr.req')].some(t => Tip.owns(t))) Tip.hide();   // 표를 다시 그리면 막대가 바뀐다
     ui.body.textContent = '';
     [...groups].reverse().forEach(g => {      // 방금 실행한 실험이 맨 위
       const t0 = startOf(g);
@@ -234,7 +292,7 @@
       <div class="panel" id="net-panel" tabindex="0" role="region" aria-label="요청별 시간 표" hidden>
         <div class="key">
           <span><i class="queue"></i>보내기 전 대기</span><span><i class="wait"></i>서버 응답 대기</span><span><i class="recv"></i>받기</span>
-          <span>연결 번호는 서버가 알려 준 값, 나머지는 브라우저가 잰 값</span>
+          <span>연결 번호는 서버가 알려 준 값, 나머지는 브라우저가 잰 값</span><span>줄에 마우스를 올리면 헤더와 바디, 시간 막대에 올리면 구간별 시간</span>
         </div>
         <p class="empty">아직 요청이 없습니다. 실험 버튼을 누르면 여기에 요청이 한 줄씩 나타납니다.</p>
         <table><thead><tr></tr></thead><tbody></tbody></table>

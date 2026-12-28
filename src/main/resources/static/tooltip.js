@@ -1,5 +1,7 @@
 // 시간 막대용 툴팁. 현황판 타임라인(factory.js)과 네트워크 바(network.js)가 함께 쓴다.
-// Tip.show(x, y, { title, rows: [[이름, 값, 색 변수 이름, 강조]], notes: [문장] }, 막대, 닫힐 때 부를 함수)
+// Tip.show(x, y, { title, rows: [[이름, 값, 색 변수 이름, 강조]], notes: [문장],
+//          parts: [{ title, pairs: [[이름, 값]], text, note }] }, 막대, 닫힐 때 부를 함수)
+// parts가 있으면 넓은 툴팁에 두 칸씩 나눠 보여 준다 (요청·응답의 헤더와 바디)
 // 닫는 규칙(스크롤, Esc, 바깥 누르기)은 이 파일에만 둔다
 const Tip = (() => {
   let box = null;
@@ -28,8 +30,23 @@ const Tip = (() => {
       return e;
     };
     add(box, 'b', '', data.title);
-    const dl = add(box, 'dl');
-    data.rows.forEach(([name, value, color, on]) => {
+    box.classList.toggle('wide', !!data.parts);
+    if (data.parts) {
+      const grid = add(box, 'div', 'parts');
+      data.parts.forEach(({ title, pairs, text, note }) => {
+        const part = add(grid, 'div');
+        add(part, 'h6', '', title);
+        (pairs || []).forEach(([name, value]) => {
+          const line = add(part, 'p');
+          add(line, 'span', '', name + ': ');
+          line.append(value);
+        });
+        if (text != null) add(part, 'pre', '', text);
+        if (note) add(part, 'p', 'none', note);
+      });
+    }
+    const dl = data.rows && add(box, 'dl');
+    (data.rows || []).forEach(([name, value, color, on]) => {
       const row = add(dl, 'div', on ? 'on' : '');
       const dt = add(row, 'dt');
       const dot = add(dt, 'i');

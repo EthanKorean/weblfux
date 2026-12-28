@@ -2,6 +2,8 @@ package study.webflux.lab;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -12,6 +14,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.web.reactive.function.client.WebClient;
+import study.webflux.monitor.RequestHeadersFilter;
 
 /** WebFlux 5단계(심화) 화면이 말하는 내용을 실제 서버로 확인합니다. */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {"study.tls.enabled=false", "study.monitor.port=0"})
@@ -78,5 +81,15 @@ class AdvancedIntegrationTest {
         assertThat(r.readThread()).isNotEqualTo(r.setThread());
         assertThat(r.threadLocal()).isNull();
         assertThat(r.context()).isEqualTo("kim");
+    }
+
+    // 네트워크 바 툴팁
+    @Test
+    void 받은_요청_헤더를_돌려주되_쿠키_값은_숨긴다() {
+        String header = client.get().uri("/context").header("X-Test", "1+1").header("Cookie", "id=secret")
+                .retrieve().toBodilessEntity().block(Duration.ofSeconds(5))
+                .getHeaders().getFirst(RequestHeadersFilter.HEADER);
+        String json = URLDecoder.decode(header, StandardCharsets.UTF_8);
+        assertThat(json).contains("X-Test").contains("1+1").contains("(값 숨김)").doesNotContain("secret");
     }
 }

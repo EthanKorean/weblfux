@@ -20,24 +20,24 @@
 <table>
   <tr><th>서버가 하는 일</th><th>알맞은 것</th><th>이유</th></tr>
   <tr><th>외부 API를 많이 호출</th><td>WebFlux</td><td>기다리는 요청이 많아도 스레드가 늘지 않는다.</td></tr>
-  <tr><th>채팅, 알림처럼 연결을 오래 유지</th><td>WebFlux</td><td>연결마다 스레드를 하나씩 둘 필요가 없다.</td></tr>
-  <tr><th>JPA로 조회하고 저장</th><td>Spring MVC</td><td>JPA는 스레드를 멈춘다. WebFlux로 바꾸려면 DB 코드까지 새로 써야 한다.</td></tr>
+  <tr><th>채팅, 알림처럼 연결을 오래 유지</th><td>WebFlux</td><td>연결을 유지하는 것과 데이터를 보내는 것이 모두 논블로킹이다. Spring MVC도 <code>SseEmitter</code>로 할 수 있지만, 보내는 동안 스레드가 멈춘다.</td></tr>
+  <tr><th>JPA로 조회하고 저장</th><td>Spring MVC</td><td>JPA는 스레드를 멈춘다. WebFlux의 효과를 얻으려면 DB 코드까지 새로 써야 한다.</td></tr>
   <tr><th>이미지 변환처럼 CPU로 계산</th><td>Spring MVC</td><td>기다리는 시간이 없어 논블로킹으로 얻는 것이 없다.</td></tr>
   <tr><th>동시 요청이 적음</th><td>Spring MVC</td><td>스레드가 부족하지 않으므로 코드가 단순한 쪽이 낫다.</td></tr>
 </table>
 <h3>WebFlux를 써도 달라지지 않는 것</h3>
 <ul><li>요청 하나가 걸리는 시간은 거의 같다. DB가 1초 걸리면 둘 다 1초다.</li><li>달라지는 것은 같은 수의 스레드로 동시에 처리할 수 있는 요청 수다.</li></ul>
 <h3>가상 스레드</h3>
-<ul><li>Java 21부터 쓸 수 있는 가벼운 스레드다.</li><li>Spring MVC의 코드를 그대로 두고 기다리는 동안의 스레드 낭비를 줄인다.<ul><li>가상 스레드가 멈춰서 기다리는 동안, 그것을 실행하던 실제 스레드는 다른 일을 한다.</li></ul></li><li>Spring Boot 3.2부터 <code>spring.threads.virtual.enabled=true</code>로 켠다.</li><li>동시 요청이 많아 스레드가 부족한 것만 문제라면, WebFlux로 바꾸기 전에 먼저 검토한다.</li></ul>
+<ul><li>Java 21부터 쓸 수 있는 가벼운 스레드다.</li><li>Spring MVC의 코드를 그대로 두고 기다리는 동안의 스레드 낭비를 줄인다.<ul><li>가상 스레드가 멈춰서 기다리는 동안, 그것을 실행하던 실제 스레드는 다른 일을 한다.</li><li>Java 21~23에서는 <code>synchronized</code> 안에서 기다리면 실제 스레드도 멈춘다. Java 24부터 대부분 해결됐다.</li></ul></li><li>Spring Boot 3.2부터 <code>spring.threads.virtual.enabled=true</code>로 켠다.</li><li>동시 요청이 많아 스레드가 부족한 것만 문제라면, WebFlux로 바꾸기 전에 먼저 검토한다.</li></ul>
 
 <h2>2. Node.js와 비교</h2>
 <h3>비슷한 점</h3>
 <ul><li>둘 다 이벤트 루프로 요청을 처리하는 논블로킹 방식이다.</li><li>둘 다 DB나 외부 API 응답을 기다리는 동안 다른 요청을 처리한다.</li><li>둘 다 이벤트 루프를 멈추는 코드를 쓰면 다른 요청까지 늦어진다.</li></ul>
 <h3>결정적인 차이: 내 코드를 실행하는 이벤트 루프의 수</h3>
-<ul><li><b>Node.js는 프로세스 하나에 이벤트 루프가 1개다.</b><ul><li>이벤트 루프가 멈추면 그 프로세스로 들어온 모든 요청이 멈춘다.</li><li>CPU 코어를 여러 개 쓰려면 보통 프로세스를 여러 개 띄운다 (<code>cluster</code>, PM2).</li></ul></li><li><b>WebFlux는 프로세스 하나에 이벤트 루프가 여러 개다.</b><ul><li>이벤트 루프 하나가 멈추면 그 루프가 맡은 연결만 멈춘다.</li><li>프로세스 하나로 CPU 코어를 여러 개 쓴다.</li><li>대신 여러 스레드가 같은 변수를 동시에 바꾸지 않도록 조심해야 한다.</li></ul></li></ul>
+<ul><li><b>Node.js는 기본적으로 프로세스 하나에 이벤트 루프가 1개다.</b><ul><li>이벤트 루프가 멈추면 그 프로세스로 들어온 모든 요청이 멈춘다.</li><li>CPU 코어를 여러 개 쓰려면 보통 프로세스를 여러 개 띄운다 (<code>cluster</code>, PM2).</li></ul></li><li><b>WebFlux는 프로세스 하나에 이벤트 루프가 여러 개다.</b><ul><li>이벤트 루프 하나가 멈추면 그 루프가 맡은 연결만 멈춘다.</li><li>프로세스 하나로 CPU 코어를 여러 개 쓴다.</li><li>대신 여러 스레드가 같은 변수를 동시에 바꾸지 않도록 조심해야 한다.</li></ul></li></ul>
 <table>
   <tr><th></th><th>Node.js</th><th>WebFlux</th></tr>
-  <tr><th>내 코드를 실행하는 이벤트 루프</th><td>프로세스당 1개</td><td>여러 개 (기본값은 CPU 코어 수, 최소 4개)</td></tr>
+  <tr><th>내 코드를 실행하는 이벤트 루프</th><td>기본은 프로세스당 1개 (<code>worker_threads</code>로 늘릴 수 있음)</td><td>여러 개 (기본값은 CPU 코어 수, 최소 4개)</td></tr>
   <tr><th>DB, HTTP 라이브러리</th><td>대부분 처음부터 논블로킹</td><td>JDBC, JPA처럼 블로킹인 것이 많아 골라 써야 함</td></tr>
   <tr><th>나중에 올 결과</th><td><code>Promise</code>, 만들면 보통 바로 시작</td><td><code>Mono</code>, 구독해야 시작 (<a href="/webflux-2.html#exp2">실험 2</a>)</td></tr>
 </table>

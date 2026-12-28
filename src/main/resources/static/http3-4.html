@@ -33,7 +33,7 @@
 </table>
 
 <h2>3. 헤더 압축 (QPACK)</h2>
-<ul><li>HTTP/2의 헤더 압축(HPACK)은 헤더가 보낸 순서대로 도착해야 풀 수 있다.</li><li>HTTP/3는 요청끼리 순서를 맞추지 않으므로 HPACK을 그대로 쓸 수 없다.</li><li>QPACK은 순서가 바뀌어 도착해도 풀 수 있게 고친 방식이다.</li></ul>
+<ul><li>HTTP/2의 헤더 압축(HPACK)은 헤더가 보낸 순서대로 도착해야 풀 수 있다.</li><li>HTTP/3는 요청끼리 순서를 맞추지 않으므로 HPACK을 그대로 쓸 수 없다.</li><li>QPACK은 순서가 바뀌어 도착해도 되도록 고친 방식이다.<ul><li>아직 도착하지 않은 표 항목을 쓴 요청은 기다릴 수 있다.</li></ul></li></ul>
 
 <h2>4. 실제 서비스에 적용할 때</h2>
 <table>
@@ -45,7 +45,7 @@
 </table>
 
 <h3>어디에서 HTTP/3를 켜나</h3>
-<ul><li>보통은 WebFlux가 아니라 앞에 있는 CDN이나 Nginx에서 켠다.<ul><li>패킷이 자주 사라지는 구간은 사용자와 CDN 사이이기 때문이다.</li><li>CDN과 WebFlux 사이는 안정적이라 HTTP/1.1이나 HTTP/2로도 충분하다.</li></ul></li><li>WebFlux에서 직접 켜는 것은 앞에 프록시가 없을 때 고려한다.</li></ul><table>
+<ul><li>보통은 WebFlux가 아니라 앞에 있는 CDN이나 Nginx에서 켠다.<ul><li>패킷이 자주 사라지는 구간은 사용자와 CDN 사이이기 때문이다.</li><li>CDN과 WebFlux 사이는 안정적이라 HTTP/1.1이나 HTTP/2로도 충분하다.</li></ul></li><li>WebFlux에서 직접 켜는 것은 앞에 프록시가 없을 때 고려한다.<ul><li>Spring Boot 3.5에는 HTTP/3 설정이 없다. Reactor Netty를 직접 설정하고 라이브러리를 추가해야 한다.</li></ul></li></ul><table>
   <tr><th>상황</th><th>HTTP/3 효과</th></tr>
   <tr><th>휴대폰 사용자가 많음</th><td>크다. 패킷이 자주 사라지고 네트워크가 바뀐다.</td></tr>
   <tr><th>해외 사용자가 많음</th><td>크다. 왕복 시간이 길어 왕복을 줄인 만큼 빨라진다.</td></tr>

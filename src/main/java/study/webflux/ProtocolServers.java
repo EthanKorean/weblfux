@@ -43,7 +43,7 @@ import reactor.netty.resources.LoopResources;
  *   <li>h2-port (TCP): HTTPS, HTTP/2 우선 (ALPN으로 협상, 안 되면 HTTP/1.1)</li>
  *   <li>h1-port (TCP): HTTPS, HTTP/1.1 전용 (비교용)</li>
  *   <li>h2-port (UDP): HTTP/3 (QUIC). h2 응답의 Alt-Svc 헤더로 브라우저에 알림</li>
- *   <li>monitor-port / monitor-tls-port: 공장 현황판 방송(SSE). 실험용 이벤트 루프와 따로, 전용 스레드 1개로 돈다</li>
+ *   <li>monitor-port / monitor-tls-port: 요청 현황판 방송(SSE). 실험용 이벤트 루프와 따로, 전용 스레드 1개로 돈다</li>
  * </ul>
  *
  * 브라우저는 암호화 없이는 HTTP/2·3를 쓰지 않으므로 인증서가 필요합니다.
@@ -78,10 +78,10 @@ public class ProtocolServers implements SmartLifecycle {
     public ProtocolServers(HttpHandler httpHandler,
                            @Value("${study.tls.enabled:true}") boolean enabled,
                            @Value("${study.tls.cert-dir:certs}") String certDir,
-                           @Value("${study.tls.h2-port:8443}") int h2Port,
-                           @Value("${study.tls.h1-port:8444}") int h1Port,
+                           @Value("${study.tls.h2-port:8002}") int h2Port,
+                           @Value("${study.tls.h1-port:8003}") int h1Port,
                            @Value("${study.monitor.port:8001}") int monitorPort,
-                           @Value("${study.monitor.tls-port:8445}") int monitorTlsPort,
+                           @Value("${study.monitor.tls-port:8004}") int monitorTlsPort,
                            MonitorHub hub, ObjectMapper objectMapper) {
         this.httpHandler = httpHandler;
         this.enabled = enabled;
@@ -132,7 +132,7 @@ public class ProtocolServers implements SmartLifecycle {
                     .protocol(HttpProtocol.HTTP11)
                     .secure(spec -> spec.sslContext(Http11SslContextSpec.forServer(cert.toFile(), key.toFile())))
                     .handle((req, res) -> {
-                        // 다른 포트(8443) 화면에서도 브라우저가 이 요청의 프로토콜을 볼 수 있게 허용
+                        // 다른 포트(8002) 화면에서도 브라우저가 이 요청의 프로토콜을 볼 수 있게 허용
                         res.header("timing-allow-origin", "*");
                         return adapter.apply(req, res);
                     })
@@ -294,7 +294,7 @@ public class ProtocolServers implements SmartLifecycle {
     }
 
     /**
-     * 기본 웹 서버(8000)보다 먼저 시작한다. 그래야 화면이 열렸을 때 HTTP/2·3 포트 정보가 이미 준비돼 있다.
+     * 기본 웹 서버보다 먼저 시작한다. 그래야 화면이 열렸을 때 HTTP/2·3 포트 정보가 이미 준비돼 있다.
      * (스프링 부트의 웹 서버 시작 단계는 DEFAULT_PHASE - 1024)
      */
     @Override

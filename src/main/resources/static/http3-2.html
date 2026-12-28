@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebFlux · HTTP/3 2단계</title>
+<link rel="stylesheet" href="/common.css">
+<script src="/nav.js"></script>
+<script src="/tooltip.js"></script>
+<script src="/factory.js"></script>
+<script src="/network.js"></script>
+<script src="/diagram.js"></script>
+<script src="/code.js"></script>
+</head>
+<body data-page="http3" data-step="2">
+<nav class="menu" id="menu"></nav>
+<h1>2단계. 연결 맺기 <small>브라우저가 HTTP/3를 쓰기까지의 과정</small></h1>
+
+<h2>1. 첫 요청을 보내기까지의 과정</h2>
+<ul><li>TCP와 TLS는 따로 왕복하고, QUIC은 두 과정을 한 번에 처리한다.</li></ul><div class="dias"><figure class="dia" data-dia="tcptls"></figure><figure class="dia" data-dia="quic"></figure></div>
+
+<h2>2. 핵심 개념</h2>
+<dl class="concepts">
+  <div><dt>Alt-Svc</dt><dd>
+    <h4>무엇</h4><ul><li>"이 서버는 HTTP/3도 지원한다"고 브라우저에 알려 주는 응답 헤더다.</li></ul>
+    <h4>이유</h4><ul><li>브라우저는 서버가 HTTP/3를 지원하는지 처음에는 모른다.</li><li>보통은 먼저 HTTP/2로 접속하고, 이 헤더를 본 뒤 HTTP/3를 시도한다.</li></ul>
+    <h4>기존과 차이</h4><ul><li>HTTP/2: 연결을 맺는 도중(ALPN)에 정한다.</li><li>HTTP/3: TCP가 아닌 UDP로 새로 연결해야 해서, 응답 헤더로 따로 알려 준다.</li></ul></dd></div>
+  <div><dt>연결 이전</dt><dd>
+    <h4>무엇</h4><ul><li>네트워크가 바뀌어도 기존 연결을 계속 쓰는 기능이다.</li></ul>
+    <h4>이유</h4><ul><li>휴대폰은 이동 중에 Wi-Fi와 LTE를 오가며 IP가 바뀐다.</li></ul>
+    <h4>기존과 차이</h4><ul><li>TCP: IP와 포트로 연결을 구분해서, IP가 바뀌면 연결이 끊긴다.</li><li>QUIC: 연결마다 붙인 ID로 구분해서, IP가 바뀌어도 이어진다.</li></ul></dd></div>
+</dl>
+
+<section>
+  <h2>준비 점검</h2>
+  <ul><li>HTTP/2 화면과 같은 인증서를 쓴다.</li><li>모두 <b style="color:var(--done)">✔ 준비됨</b>으로 나와야 실험할 수 있다.</li></ul>
+  <ul class="prep" id="prep"></ul>
+  <button class="sub" onclick="Lab.prepCheck($('prep'))">다시 확인</button>
+</section>
+
+<section id="exp2">
+  <h2>실험 2. 서버가 HTTP/3 지원을 알리는 방법</h2>
+  <ul><li>브라우저는 먼저 HTTP/2로 접속한다.</li><li>서버 응답의 <code>alt-svc</code> 헤더를 보고 HTTP/3도 된다는 것을 알게 된다.</li></ul>
+  <div class="dias"><figure class="dia" data-dia="altsvc"></figure></div>
+  <button onclick="altSvc(this)">응답 헤더 조회</button>
+  <div id="out-alt"></div>
+  <h3>네트워크 바에서 확인할 것</h3>
+  <ul><li>프로토콜이 HTTP/2다. 이 응답에 <code>alt-svc</code> 헤더가 들어 있다.</li><li>헤더 원문은 F12 → Network → <code>whoami</code> → Response Headers에서 볼 수 있다.</li></ul>
+  <h3>분석</h3>
+  <ul><li><code>h3=":8002"</code>: 같은 서버의 UDP 8002번 포트로 HTTP/3 접속을 할 수 있다는 뜻이다.</li><li><code>ma=3600</code>: 브라우저가 이 정보를 3600초(1시간) 동안 기억한다는 뜻이다.</li><li>이 프로젝트에서는 <code>ProtocolServers.java</code>가 이 일을 한다.<ul><li>Reactor Netty로 HTTP/3 서버를 직접 띄운다.</li><li><code>alt-svc</code> 헤더도 직접 붙인다.</li></ul></li></ul>
+</section>
+
+<section id="exp3">
+  <h2>실험 3. 내 브라우저는 HTTP/3를 쓰고 있나</h2>
+  <ul><li>이 서버로 5번 요청해서 브라우저가 실제로 쓴 HTTP 버전을 확인한다.</li></ul>
+  <button onclick="browserH3(this)">5번 요청</button>
+  <div id="out-3"></div>
+  <h3>네트워크 바에서 확인할 것</h3>
+  <ul><li>요청 5개의 "프로토콜"이 HTTP/2인지 HTTP/3인지 확인한다.</li></ul>
+  <h3>분석</h3>
+  <ul><li>HTTP/2로 나온다면 보통 다음 중 하나다.<ul><li>공인 인증서가 아니라서 브라우저가 HTTP/3를 쓰지 않았다. (이 서버의 경우)</li><li>방화벽이 UDP 8002번 포트를 막고 있다.</li></ul></li><li>HTTP/3 접속에 실패하면 브라우저가 알아서 HTTP/2를 쓴다.<ul><li>오류 화면이 뜨지 않아 사용자는 알 수 없다.</li><li>실제 서비스에서는 접속 로그에서 HTTP/3 요청이 있는지 확인해야 한다.</li></ul></li></ul>
+  <details class="help"><summary>크롬에서 HTTP/3를 강제로 쓰는 방법</summary>
+    <ul><li>1. 서버 PC에서 아래 명령으로 인증서 지문을 구한다.</li></ul>
+    <pre>openssl x509 -in certs/server.crt -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64</pre>
+    <ul><li>2. 그 값을 넣어 크롬을 새로 실행하고 실험 3을 다시 한다.</li></ul>
+    <pre id="chrome-cmd"></pre>
+  </details>
+</section>
+
+<script src="/http3.js"></script>
+</body>
+</html>

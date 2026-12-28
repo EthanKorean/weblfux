@@ -22,10 +22,10 @@ import reactor.netty.resources.ConnectionProvider;
 import reactor.netty.resources.LoopResources;
 
 /**
- * 실제 서버(Netty)를 띄워서 어느 스레드가 일하는지 확인합니다. 화면의 실험 4·5가 말하는 내용 그대로입니다.
+ * 실제 서버(Netty)를 띄워서 어느 스레드가 일하는지 확인합니다. 화면의 실험 1·6이 말하는 내용 그대로입니다.
  * 클라이언트는 서버와 다른 스레드 풀을 써야 합니다. 같은 풀(2개)을 쓰면 서버가 블로킹될 때 클라이언트도 멈춥니다.
  */
-// HTTP/2·3 서버(고정 포트 8443 등)는 이 테스트와 상관없어 끄고, 현황판 방송은 남는 포트를 쓴다 (실행 중인 앱과 포트가 겹치지 않게)
+// HTTP/2·3 서버(고정 포트 8002 등)는 이 테스트와 상관없어 끄고, 현황판 방송은 남는 포트를 쓴다 (실행 중인 앱과 포트가 겹치지 않게)
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {"study.tls.enabled=false", "study.monitor.port=0"})
 class ThreadIntegrationTest {
 
@@ -71,7 +71,7 @@ class ThreadIntegrationTest {
         return list;
     }
 
-    // 실험 4-A: 이벤트 루프 스레드가 받아서 그 스레드에서 그대로 멈췄다가 끝남
+    // 실험 1-A: 이벤트 루프 스레드가 받아서 그 스레드에서 그대로 멈췄다가 끝남
     @Test
     void 블로킹은_이벤트루프_스레드에서_끝남() {
         for (LabController.Result r : nonEmpty(callAll("blocking", 1))) {
@@ -90,7 +90,7 @@ class ThreadIntegrationTest {
         assertThat(threads).hasSize(2);
     }
 
-    // 실험 4-B: 예약 후 타이머(parallel) 스레드가 이어받음
+    // 실험 1-B: 예약 후 타이머(parallel) 스레드가 이어받음
     @Test
     void 논블로킹은_타이머_스레드가_이어받음() {
         for (LabController.Result r : nonEmpty(callAll("non-blocking", 1))) {
@@ -99,7 +99,7 @@ class ThreadIntegrationTest {
         }
     }
 
-    // 실험 5: subscribeOn(boundedElastic)을 빼면 이 테스트가 실패함
+    // 실험 6: subscribeOn(boundedElastic)을 빼면 이 테스트가 실패함
     @Test
     void offload는_boundedElastic이_이어받음() {
         for (LabController.Result r : nonEmpty(callAll("offload", 1))) {

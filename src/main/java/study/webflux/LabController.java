@@ -3,14 +3,12 @@ package study.webflux;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebExchange;
 
 import reactor.core.publisher.Flux;
@@ -21,7 +19,7 @@ import reactor.core.scheduler.Schedulers;
 @RequestMapping("/api")
 public class LabController {
 
-    // 공장 현황판에 "지금 이 단계"를 알리는 용도. 실험 내용과는 상관없음 (hub.stage(...) 줄은 무시하고 읽어도 됨)
+    // 요청 현황판에 "지금 이 단계"를 알리는 용도. 실험 내용과는 상관없음 (hub.stage(...) 줄은 무시하고 읽어도 됨)
     private final MonitorHub hub;
 
     public LabController(MonitorHub hub) {
@@ -30,19 +28,19 @@ public class LabController {
 
     /**
      * receivedBy: 요청을 받은 스레드(핸들러 호출 시점), finishedBy: 결과를 만든 스레드(실행 시점).
-     * 화면 실험 4의 이론값(블로킹 3초·논블로킹 1초)은 이벤트 루프 2개 · 요청 6개 · 1초 작업({@link #slowCall}) 기준이므로,
+     * 화면 실험 1의 이론값(블로킹 3초·논블로킹 1초)은 이벤트 루프 2개 · 요청 6개 · 1초 작업({@link #slowCall}) 기준이므로,
      * 이 값들을 바꾸면 index.html의 숫자도 함께 고친다.
      */
     public record Result(String receivedBy, String finishedBy) {}
 
-    // 실험 1. Mono: 결과가 0개 또는 1개
+    // 실험 5. Mono: 결과가 0개 또는 1개
     @GetMapping("/mono")
     public Mono<Result> mono() {
         String received = threadName();
         return Mono.fromSupplier(() -> new Result(received, threadName()));
     }
 
-    // 실험 2. Flux: 결과가 0개 이상. 0.5초마다 하나씩 흘려보냄
+    // 실험 4. Flux: 결과가 0개 이상. 0.5초마다 하나씩 흘려보냄
     @GetMapping(value = "/flux", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<ServerSentEvent<String>> flux() {
         return Flux.interval(Duration.ofMillis(500))
@@ -52,7 +50,7 @@ public class LabController {
                 .concatWith(Flux.just(ServerSentEvent.<String>builder("끝").event("done").build()));
     }
 
-    // 실험 3. 구독해야 실행된다
+    // 실험 2. 구독해야 실행된다
     @GetMapping("/lazy")
     public Mono<String> lazy() {
         AtomicInteger count = new AtomicInteger();
@@ -66,14 +64,14 @@ public class LabController {
                 .map(n -> before + "\n두 번 구독 후 실행 횟수: " + count.get());
     }
 
-    // 실험 4-A. 나쁜 예: 이벤트 루프 스레드를 1초 동안 붙잡음
+    // 실험 1-A. 나쁜 예: 이벤트 루프 스레드를 1초 동안 붙잡음
     @GetMapping("/blocking")
     public Mono<Result> blocking(ServerWebExchange exchange) {
         String received = threadName();
         return slowCall(received, exchange);
     }
 
-    // 실험 4-B. 좋은 예: 1초 뒤에 알려 달라고 예약만 하고 스레드는 놓아줌
+    // 실험 1-B. 좋은 예: 1초 뒤에 알려 달라고 예약만 하고 스레드는 놓아줌
     @GetMapping("/non-blocking")
     public Mono<Result> nonBlocking(ServerWebExchange exchange) {
         String received = threadName();
@@ -85,15 +83,15 @@ public class LabController {
                 });
     }
 
-    // 실험 5. 블로킹 코드를 피할 수 없을 때: 전용 스레드 풀로 넘김
+    // 실험 6. 블로킹 코드를 피할 수 없을 때: 전용 스레드 풀로 넘김
     @GetMapping("/offload")
     public Mono<Result> offload(ServerWebExchange exchange) {
         String received = threadName();
-        // 4-A와 같은 코드. 다른 점은 subscribeOn 한 줄뿐
+        // 1-A와 같은 코드. 다른 점은 subscribeOn 한 줄뿐
         return slowCall(received, exchange).subscribeOn(Schedulers.boundedElastic());
     }
 
-    // 실험 6. 연산자
+    // 실험 3. 연산자
     @GetMapping("/op/{name}")
     public Mono<String> operator(@PathVariable("name") String name) {
         return switch (name) {
@@ -108,11 +106,11 @@ public class LabController {
                     .map(t -> t.getT1() + ":" + t.getT2());
             case "error" -> Mono.<String>error(new IllegalStateException("조회 실패"))
                     .onErrorResume(e -> Mono.just("기본값"));
-            default -> Mono.error(new ResponseStatusException(HttpStatus.NOT_FOUND, "없는 실험: " + name));
+            default -> Mono.error(AdvancedController.notFound(name));
         };
     }
 
-    /** 1초 동안 스레드를 붙잡는 블로킹 코드 (실험 4-A, 5 공용) */
+    /** 1초 동안 스레드를 붙잡는 블로킹 코드 (실험 1-A, 6 공용) */
     private Mono<Result> slowCall(String received, ServerWebExchange exchange) {
         return Mono.fromCallable(() -> {
             hub.stage(exchange, "blocking");        // 지금 스레드가 1초 동안 붙잡힘

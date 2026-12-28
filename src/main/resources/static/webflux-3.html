@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebFlux · 3단계</title>
+<link rel="stylesheet" href="/common.css">
+<script src="/nav.js"></script>
+<script src="/tooltip.js"></script>
+<script src="/factory.js"></script>
+<script src="/network.js"></script>
+<script src="/diagram.js"></script>
+<script src="/code.js"></script>
+</head>
+<body data-page="webflux" data-step="3">
+<nav class="menu" id="menu"></nav>
+<h1>3단계. 블로킹 코드 다루기 <small>이벤트 루프를 멈추지 않게 하는 방법</small></h1>
+
+<h2>1. 반드시 지켜야 하는 조건</h2>
+<ul><li>이벤트 루프 안에서 블로킹 코드를 실행하면 안 된다.</li><li>이유: 스레드가 몇 개뿐이라, 하나만 멈춰도 여러 요청이 함께 멈춘다.<ul><li>MVC에서 스레드 하나가 멈추면 요청 1개만 늦어진다.</li><li>WebFlux에서 이벤트 루프 하나가 멈추면 그 루프가 맡은 연결이 전부 늦어진다.</li></ul></li><li>WebFlux를 쓴다고 코드가 자동으로 논블로킹이 되지는 않는다.<ul><li>WebFlux 컨트롤러에서 JDBC를 호출하면 이벤트 루프가 멈춘다.</li></ul></li><li>1단계의 <a href="/#exp1">실험 1</a>에서 블로킹 요청 6개가 3초 걸린 이유가 이것이다.</li></ul>
+<table>
+  <tr><th>하려는 일</th><th>이벤트 루프를 멈추는 코드</th><th>멈추지 않는 코드</th></tr>
+  <tr><th>1초 기다리기</th><td><code>Thread.sleep(1000)</code></td><td><code>Mono.delay(Duration.ofSeconds(1))</code></td></tr>
+  <tr><th>DB 조회</th><td>JDBC, JPA</td><td>R2DBC</td></tr>
+  <tr><th>외부 API 호출</th><td><code>RestTemplate</code></td><td><code>WebClient</code></td></tr>
+</table>
+
+<section id="exp5">
+  <h2>실험 5. Mono는 어느 스레드에서 실행되나</h2>
+  <ul><li>따로 지정하지 않으면 요청을 받은 이벤트 루프가 끝까지 실행한다.</li><li>그래서 요청을 받은 스레드(<code>receivedBy</code>)와 결과를 만든 스레드(<code>finishedBy</code>)가 같다.</li></ul>
+  <button onclick="runMono(this)">실행</button>
+  <div id="out-mono"></div>
+  <details class="help"><summary>예시: 스레드가 바뀌는 경우</summary>
+    <pre class="code">source                      // boundedElastic에서 실행
+  .subscribeOn(Schedulers.boundedElastic())
+  .map(a)                   // boundedElastic
+  .publishOn(Schedulers.parallel())
+  .map(b)                   // parallel</pre>
+    <ul><li><code>subscribeOn</code>은 맨 처음 데이터를 만드는 코드의 스레드를 바꾼다.</li><li><code>publishOn</code>은 그 줄 아래에 있는 코드의 스레드를 바꾼다.</li></ul></details>
+</section>
+
+<section id="exp6">
+  <h2>실험 6. 블로킹 코드를 꼭 써야 할 때 (boundedElastic)</h2>
+  <ul><li>JDBC만 지원하는 DB처럼 블로킹 코드를 피할 수 없는 경우가 있다.</li><li>이때는 <code>subscribeOn(Schedulers.boundedElastic())</code>으로 그 코드를 다른 스레드에서 실행한다.</li><li>이유: 멈추더라도 이벤트 루프가 아닌 스레드가 멈추게 하기 위해서다.</li></ul>
+  <pre class="code">// 실험 1과 같은 코드
+Mono.fromCallable(() -&gt; { Thread.sleep(1000); return new Result(received, threadName()); })
+    // 실행하는 스레드만 바뀜
+    .subscribeOn(Schedulers.boundedElastic())</pre>
+  <ul><li>요청 현황판을 보는 방법은 1단계의 <a href="/#network-guide">실험 보는 방법</a>에 있다.</li></ul>
+  <div class="dias"><figure class="dia" data-dia="offload"></figure><figure class="dia" data-dia="choose"></figure></div>
+  <button onclick="runMany(this, 'offload', 'out-offload')">블로킹 6개 (boundedElastic)</button>
+  <button class="sub" onclick="clearOut('out-offload')">지우기</button>
+  <div class="board-slot"></div>
+  <div id="out-offload"></div>
+  <h3>분석</h3>
+  <ul><li>블로킹 코드인데도 약 1초에 모두 끝난다.<ul><li>이벤트 루프는 작업을 넘기고 다음 요청을 받는다.</li><li><code>boundedElastic-N</code> 스레드 6개가 각자 1초씩 멈춰 있다.</li></ul></li><li>요청마다 스레드가 하나씩 필요한 점은 기존 MVC와 같다.<ul><li>boundedElastic 스레드는 기본적으로 CPU 코어 수 × 10개까지만 만들어진다.</li><li>그보다 많은 요청은 줄을 서서 기다린다.</li></ul></li><li>가능하면 R2DBC처럼 스레드를 멈추지 않는 드라이버로 바꾸는 것이 낫다.</li><li>이벤트 루프에서 블로킹 코드가 실행되는지는 BlockHound로 찾아낼 수 있다.</li></ul>
+  <details class="help"><summary>예시: JDBC에 적용</summary>
+    <pre class="code">// 잘못된 코드: DB 조회를 이벤트 루프가 실행해서 멈춘다
+Mono&lt;User&gt; find(long id) { return Mono.just(userRepository.findById(id)); }
+
+// 고친 코드: DB 조회를 boundedElastic 스레드가 실행한다
+Mono&lt;User&gt; find(long id) {
+    return Mono.fromCallable(() -&gt; userRepository.findById(id))
+               .subscribeOn(Schedulers.boundedElastic());
+}</pre>
+    <ul><li>첫 번째 코드는 <code>subscribeOn</code>을 붙여도 고쳐지지 않는다.<ul><li><code>Mono.just(...)</code>는 괄호 안의 DB 조회를 먼저 끝낸 뒤 Mono를 만든다.</li><li>그 조회는 메서드를 호출한 스레드, 즉 이벤트 루프가 실행한다.</li></ul></li></ul></details>
+</section>
+
+<script src="/webflux.js"></script>
+</body>
+</html>

@@ -62,7 +62,7 @@ open_browser() {
 }
 
 echo "실험 화면: http://localhost:$PORT  (원격이면 localhost 대신 서버 IP)"
-echo "HTTP/2·3 화면: https://<같은 주소>:8443/http2.html  (인증서는 처음 실행 때 자동 생성, 브라우저 경고는 '고급 → 계속')"
+echo "HTTP/2·3 화면: https://<같은 주소>:8002/http2.html  (인증서는 처음 실행 때 자동 생성, 브라우저 경고는 '고급 → 계속')"
 
 # 서버가 뜰 때까지 최대 120초 기다렸다가 브라우저를 연다
 PARENT=$$

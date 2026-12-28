@@ -34,7 +34,7 @@ import reactor.netty.resources.ConnectionProvider;
 import reactor.netty.resources.LoopResources;
 
 /**
- * HTTP/2·HTTP/3 화면(http2.html, http3.html)이 말하는 내용을 실제 서버로 확인합니다.
+ * HTTP/2·HTTP/3 화면(http2*.html, http3*.html)이 말하는 내용을 실제 서버로 확인합니다.
  * 포트는 모두 0(남는 포트)이라 실행 중인 앱과 겹치지 않습니다. openssl이 없으면 건너뜁니다.
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
@@ -118,7 +118,7 @@ class ProtocolIntegrationTest {
         assertThat(servers.problem()).isNull();
     }
 
-    // http2.html 실험 2: 연결 하나에 여러 요청을 동시에 (멀티플렉싱)
+    // HTTP/2 실험 1: 연결 하나에 여러 요청을 동시에 (멀티플렉싱)
     @Test
     void HTTP2는_연결_하나로_동시에_처리한다() {
         long start = System.nanoTime();
@@ -130,9 +130,9 @@ class ProtocolIntegrationTest {
         assertThat(seconds).isLessThan(2.5);          // 1초짜리 6개가 동시에
     }
 
-    // http2.html 실험 3: 연결 하나 = 웨이터 한 명. 블로킹이 한 웨이터에게 몰림
+    // HTTP/2 실험 3: 연결 하나 = 이벤트 루프 하나. 블로킹이 한 루프에 몰림
     @Test
-    void HTTP2_블로킹은_웨이터_한_명에게_몰린다() {
+    void HTTP2_블로킹은_이벤트루프_하나에_몰린다() {
         long start = System.nanoTime();
         List<Seen> seen = callAll(h2Client(), "https://localhost:" + servers.h2Port() + "/api/proto/blocking", 3);
         double seconds = (System.nanoTime() - start) / 1e9;
@@ -142,7 +142,7 @@ class ProtocolIntegrationTest {
         assertThat(seconds).isGreaterThan(2.8);       // 1초씩 차례로 3번
     }
 
-    // http2.html 실험 1: 같은 컨트롤러라도 입구(포트)가 HTTP 버전을 정함
+    // HTTP/2 실험 2: 같은 컨트롤러라도 입구(포트)가 HTTP 버전을 정함
     @Test
     void HTTP11_전용_서버는_HTTP11로_받는다() {
         HttpClient h1 = HttpClient.create(ConnectionProvider.newConnection())
@@ -153,10 +153,10 @@ class ProtocolIntegrationTest {
         assertThat(seen.get(0).protocol()).isEqualTo("HTTP/1.1");
     }
 
-    // http3.html 실험 3: 서버 안 HTTP/3 클라이언트가 UDP로 보내고, 서버가 HTTP/3로 받음.
-    // UDP 소켓 하나라서 연결이 여러 개여도 웨이터 한 명이 모두 받음
+    // HTTP/3 실험 4: 서버 안 HTTP/3 클라이언트가 UDP로 보내고, 서버가 HTTP/3로 받음.
+    // UDP 소켓 하나라서 연결이 여러 개여도 이벤트 루프 하나가 모두 받음
     @Test
-    void HTTP3_요청은_UDP_소켓을_맡은_웨이터_한_명이_받는다() throws Exception {
+    void HTTP3_요청은_UDP_소켓을_맡은_이벤트루프_하나가_받는다() throws Exception {
         assertThat(servers.h3Port()).as("HTTP/3 서버: " + servers.problem()).isPositive();
         HttpClient plain = HttpClient.create(ConnectionProvider.newConnection()).runOn(CLIENT_LOOPS);
         String json = plain.get().uri("http://localhost:" + mainPort + "/api/proto/h3-self-test?count=3")
@@ -175,7 +175,7 @@ class ProtocolIntegrationTest {
         assertThat(receivers).hasSize(1);
     }
 
-    // 공장 현황판: 논블로킹 요청 하나의 단계가 순서대로 방송되는지
+    // 요청 현황판: 논블로킹 요청 하나의 단계가 순서대로 방송되는지
     @Test
     void 현황판은_요청의_단계를_순서대로_방송한다() {
         List<MonitorHub.Event> events = new ArrayList<>();
@@ -191,7 +191,7 @@ class ProtocolIntegrationTest {
         }
         assertThat(events).extracting(MonitorHub.Event::stage)
                 .containsExactly("received", "waiting", "resumed", "done");
-        assertThat(events.get(0).thread()).contains("http-");          // 웨이터가 받고
+        assertThat(events.get(0).thread()).contains("http-");          // 이벤트 루프가 받고
         assertThat(events.get(2).thread()).startsWith("parallel");     // 타이머 스레드가 깨움
     }
 }

@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebFlux · 2단계</title>
+<link rel="stylesheet" href="/common.css">
+<script src="/nav.js"></script>
+<script src="/tooltip.js"></script>
+<script src="/factory.js"></script>
+<script src="/network.js"></script>
+<script src="/diagram.js"></script>
+<script src="/code.js"></script>
+</head>
+<body data-page="webflux" data-step="2">
+<nav class="menu" id="menu"></nav>
+<h1>2단계. 코드 작성 <small>Mono, Flux로 컨트롤러부터 DB까지 작성하는 방법</small></h1>
+
+<h2>1. Mono와 Flux</h2>
+    <h3>무엇</h3><ul><li>나중에 도착할 결과를 담는 타입이다.</li><li><code>Mono</code>는 결과가 최대 1개, <code>Flux</code>는 여러 개다.</li></ul>
+    <h3>이유</h3><ul><li>스레드가 기다리지 않으므로 컨트롤러는 결과를 바로 반환할 수 없다.</li><li>대신 "결과가 오면 이렇게 처리하라"는 내용을 반환한다.</li></ul>
+    <h3>기존과 차이</h3><ul><li>MVC: <code>User find(id)</code>는 결과가 나온 뒤 반환한다.</li><li>WebFlux: <code>Mono&lt;User&gt; find(id)</code>는 결과가 나오기 전에 반환한다.</li></ul><details class="help"><summary>예시</summary><ul><li>회원 한 명 조회: <code>Mono&lt;User&gt;</code></li><li>주문 목록 조회: <code>Flux&lt;Order&gt;</code></li></ul></details><details class="help"><summary>목록: Flux&lt;User&gt;와 Mono&lt;List&lt;User&gt;&gt;의 차이</summary><ul><li><code>Flux&lt;User&gt;</code>: User가 준비되는 대로 하나씩 나온다.<ul><li>보통의 목록 조회에 쓴다.</li></ul></li><li><code>Mono&lt;List&lt;User&gt;&gt;</code>: 모두 모일 때까지 기다렸다가 List 하나가 나온다.<ul><li>전체 건수처럼 목록 전체가 있어야 계산할 수 있을 때 쓴다.</li><li><code>flux.collectList()</code>로 만든다.</li></ul></li><li>JSON으로 응답하면 최종 내용은 둘 다 같은 배열이다.<ul><li>0.5초마다 1건씩 4건을 만들어 측정했다.</li><li><code>Flux</code>: 0.5초부터 0.5초마다 1건씩 나갔다.</li><li><code>Mono&lt;List&gt;</code>: 2초에 4건이 한꺼번에 나갔다.</li></ul></li><li>브라우저의 <code>response.json()</code>은 배열이 끝날 때까지 기다린다.<ul><li>도착하는 대로 화면에 표시하려면 SSE로 보낸다 (실험 4).</li></ul></li></ul></details>
+
+<h2>2. 계층별 코드 비교</h2>
+<ul><li>같은 기능을 Spring MVC와 WebFlux로 각각 작성한 코드다.</li><li>기능: 회원의 주문 목록을 DB에서 조회하고, 주문마다 배송 상태를 외부 API로 조회해 합친다.</li></ul>
+<h3>패키지 구조</h3>
+<table class="tree">
+  <tr><th>모듈 → 계층 → 클래스</th><th>기존: Spring MVC</th><th>WebFlux</th></tr>
+  <tr><td><span class="dir" style="--d:0">com.example.shop</span></td><td></td><td></td></tr>
+  <tr><td><span class="dir" style="--d:1">order</span></td><td colspan="2">주문 모듈</td></tr>
+  <tr><td><span class="dir" style="--d:2">controller</span></td><td></td><td></td></tr>
+  <tr><td><span class="cls" style="--d:3">OrderController</span></td><td><code>List</code> 반환</td><td><code>Flux</code> 반환</td></tr>
+  <tr><td><span class="dir" style="--d:2">service</span></td><td></td><td></td></tr>
+  <tr><td><span class="cls" style="--d:3">OrderService</span></td><td><code>List</code> 반환</td><td><code>Flux</code> 반환</td></tr>
+  <tr><td><span class="dir" style="--d:2">repository</span></td><td></td><td></td></tr>
+  <tr><td><span class="cls" style="--d:3">OrderRepository</span></td><td><code>JpaRepository</code></td><td><code>ReactiveCrudRepository</code></td></tr>
+  <tr><td><span class="dir" style="--d:2">domain</span></td><td></td><td></td></tr>
+  <tr><td><span class="cls" style="--d:3">Order</span></td><td><code>@Entity</code> (JPA)</td><td><code>@Table</code> (Spring Data)</td></tr>
+  <tr><td><span class="dir" style="--d:2">dto</span></td><td></td><td></td></tr>
+  <tr><td><span class="cls" style="--d:3">OrderView</span></td><td colspan="2">같음</td></tr>
+  <tr><td><span class="dir" style="--d:1">delivery</span></td><td colspan="2">배송 모듈</td></tr>
+  <tr><td><span class="dir" style="--d:2">client</span></td><td></td><td></td></tr>
+  <tr><td><span class="cls" style="--d:3">DeliveryClient</span></td><td><code>RestTemplate</code></td><td><code>WebClient</code></td></tr>
+  <tr><td><span class="dir" style="--d:1">common</span></td><td colspan="2">공통</td></tr>
+  <tr><td><span class="dir" style="--d:2">config</span></td><td></td><td></td></tr>
+  <tr><td><span class="cls" style="--d:3">HttpClientConfig</span></td><td><code>RestTemplate</code> 등록</td><td><code>WebClient</code> 등록</td></tr>
+  <tr><td><span class="dir" style="--d:2">filter</span></td><td></td><td></td></tr>
+  <tr><td><span class="cls" style="--d:3">LoggingFilter</span></td><td><code>OncePerRequestFilter</code></td><td><code>WebFilter</code></td></tr>
+</table>
+<ul><li>패키지를 나누는 방법은 같다. WebFlux라고 새로 만들어야 하는 패키지는 없다.</li><li>달라지는 것은 각 클래스가 사용하는 라이브러리다.</li></ul>
+<table>
+  <tr><th></th><th>기존: Spring MVC</th><th>WebFlux</th></tr>
+  <tr><th>웹 서버</th><td>Tomcat</td><td>Netty</td></tr>
+  <tr><th>엔티티 어노테이션</th><td><code>jakarta.persistence.Entity</code></td><td><code>org.springframework.data.relational.core.mapping.Table</code></td></tr>
+  <tr><th>요청 정보를 담은 객체</th><td><code>HttpServletRequest</code></td><td><code>ServerWebExchange</code></td></tr>
+  <tr><th>보안 설정 (Spring Security)</th><td><code>SecurityFilterChain</code></td><td><code>SecurityWebFilterChain</code></td></tr>
+</table>
+<h3>build.gradle</h3>
+<table>
+  <tr><th></th><th>기존: Spring MVC</th><th>WebFlux</th></tr>
+  <tr><th>웹</th><td><code>spring-boot-starter-web</code></td><td><code>spring-boot-starter-webflux</code></td></tr>
+  <tr><th>DB</th><td><code>spring-boot-starter-data-jpa</code></td><td><code>spring-boot-starter-data-r2dbc</code></td></tr>
+  <tr><th>DB 드라이버 (PostgreSQL)</th><td><code>org.postgresql:postgresql</code></td><td><code>org.postgresql:r2dbc-postgresql</code></td></tr>
+</table>
+<ul><li><code>starter-web</code>과 <code>starter-webflux</code>를 함께 넣으면 Spring MVC로 실행된다.<ul><li>WebFlux로 실행하려면 <code>starter-web</code>을 빼야 한다.</li></ul></li></ul>
+<details class="help"><summary>예시: 컨트롤러 대신 라우터를 쓰는 구조</summary>
+<table class="tree">
+  <tr><td><span class="dir" style="--d:0">order</span></td><td></td></tr>
+  <tr><td><span class="dir" style="--d:1">router</span></td><td></td></tr>
+  <tr><td><span class="cls" style="--d:2">OrderRouter</span></td><td>주소와 처리할 메서드를 연결</td></tr>
+  <tr><td><span class="dir" style="--d:1">handler</span></td><td></td></tr>
+  <tr><td><span class="cls" style="--d:2">OrderHandler</span></td><td>요청을 받아 응답을 만듦</td></tr>
+</table>
+<ul><li>WebFlux 예제에서 자주 보이는 구조다. <code>@GetMapping</code> 대신 <code>RouterFunction</code>으로 주소를 등록한다.</li><li>선택 사항이다. <code>@RestController</code>를 써도 논블로킹으로 동작하는 것은 같다.</li></ul></details>
+<h3>Controller</h3>
+<div class="compare">
+<div><h4>기존: Spring MVC</h4><pre class="code">@GetMapping("/users/{id}/orders")
+List&lt;OrderView&gt; orders(@PathVariable long id) {
+    return orderService.findOrders(id);
+}</pre></div>
+<div><h4>WebFlux</h4><pre class="code">@GetMapping("/users/{id}/orders")
+Flux&lt;OrderView&gt; orders(@PathVariable long id) {
+    return orderService.findOrders(id);
+}</pre></div>
+</div>
+<ul><li>바뀌는 것: 반환 타입</li><li>그대로인 것: <code>@GetMapping</code>, <code>@PathVariable</code> 같은 어노테이션</li></ul>
+<h3>Service</h3>
+<div class="compare">
+<div><h4>기존: Spring MVC</h4><pre class="code">List&lt;OrderView&gt; findOrders(long userId) {
+    List&lt;OrderView&gt; result = new ArrayList&lt;&gt;();
+    var orders = orderRepository.findByUserId(userId);
+    for (Order order : orders) {
+        String status = deliveryClient.status(order.getId());
+        result.add(new OrderView(order, status));
+    }
+    return result;
+}</pre></div>
+<div><h4>WebFlux</h4><pre class="code">Flux&lt;OrderView&gt; findOrders(long userId) {
+    return orderRepository.findByUserId(userId)
+        .concatMap(order -&gt; deliveryClient
+            .status(order.getId())
+            .map(status -&gt; new OrderView(order, status)));
+}</pre></div>
+</div>
+<ul><li>바뀌는 것: 코드 작성 방식. 네 계층 중 가장 많이 바뀐다.<ul><li>MVC: 결과를 변수에 받아 다음 줄에서 쓴다.</li><li>WebFlux: 결과가 오면 할 일을 <code>concatMap</code>, <code>map</code>으로 이어 붙인다.</li></ul></li><li><code>concatMap</code>은 <code>for</code> 문처럼 주문을 순서대로 하나씩 처리한다.<ul><li><code>flatMap</code>으로 바꾸면 여러 주문을 동시에 처리한다. 더 빠르지만 순서가 바뀔 수 있다.</li></ul></li></ul>
+<h3>Repository (DB)</h3>
+<div class="compare">
+<div><h4>기존: Spring MVC</h4><pre class="code">interface OrderRepository
+        extends JpaRepository&lt;Order, Long&gt; {
+    List&lt;Order&gt; findByUserId(long userId);
+}</pre></div>
+<div><h4>WebFlux</h4><pre class="code">interface OrderRepository
+        extends ReactiveCrudRepository&lt;Order, Long&gt; {
+    Flux&lt;Order&gt; findByUserId(long userId);
+}</pre></div>
+</div>
+<ul><li>바뀌는 것: DB 라이브러리와 반환 타입<ul><li>MVC: JPA. DB 응답이 올 때까지 스레드가 멈춘다.</li><li>WebFlux: Spring Data R2DBC. DB 응답을 기다리는 동안 스레드가 다른 요청을 처리한다.</li></ul></li><li>Repository 사용법은 거의 같지만, R2DBC에는 엔티티를 관리하는 기능이 없다.</li></ul>
+<table>
+  <tr><th></th><th>JPA</th><th>Spring Data R2DBC</th></tr>
+  <tr><th>메서드 이름으로 쿼리 만들기</th><td>됨</td><td>됨</td></tr>
+  <tr><th><code>@Query</code></th><td>JPQL 또는 SQL</td><td>SQL</td></tr>
+  <tr><th>연관관계 (<code>@OneToMany</code> 등)</th><td>됨</td><td>없음. 조인 SQL을 쓰거나 따로 조회해 합친다.</td></tr>
+  <tr><th>지연 로딩</th><td>됨</td><td>없음</td></tr>
+  <tr><th>변경 감지 (값만 바꾸면 자동 저장)</th><td>됨</td><td>없음. <code>save()</code>를 직접 부른다.</td></tr>
+  <tr><th>1차 캐시</th><td>있음</td><td>없음</td></tr>
+  <tr><th>엔티티로 테이블 자동 생성</th><td>됨 (<code>ddl-auto</code>)</td><td>없음. <code>schema.sql</code>이나 Flyway를 쓴다.</td></tr>
+  <tr><th><code>@Transactional</code></th><td>됨</td><td>됨. 메서드가 <code>Mono</code>나 <code>Flux</code>를 반환해야 한다.</td></tr>
+</table>
+<ul><li>JPA에 익숙하면 <code>save()</code>를 빠뜨리기 쉽다.<ul><li>JPA: 트랜잭션 안에서 <code>order.setStatus(...)</code>만 해도 저장된다.</li><li>R2DBC: <code>save()</code>를 부르고 그 결과를 반환해야 저장된다.</li></ul></li></ul>
+<h3>외부 API 호출</h3>
+<div class="compare">
+<div><h4>기존: Spring MVC</h4><pre class="code">String status(long orderId) {
+    return restTemplate.getForObject(
+        "/deliveries/{id}", String.class, orderId);
+}</pre></div>
+<div><h4>WebFlux</h4><pre class="code">Mono&lt;String&gt; status(long orderId) {
+    return webClient.get()
+        .uri("/deliveries/{id}", orderId)
+        .retrieve()
+        .bodyToMono(String.class);
+}</pre></div>
+</div>
+<ul><li>바뀌는 것: HTTP 라이브러리와 반환 타입</li></ul>
+<div class="note"><b>네 계층을 모두 바꿔야 한다</b><ul><li>Controller만 <code>Flux</code>로 바꾸고 JPA를 그대로 쓰면, JPA가 이벤트 루프를 멈춘다.</li><li>이유와 해결 방법은 <a href="/webflux-3.html">3단계</a>에서 다룬다.</li></ul></div>
+
+<section id="exp2">
+  <h2>실험 2. Mono는 구독해야 실행된다</h2>
+  <ul><li><code>Mono</code>를 만드는 것은 실행할 내용을 적어 두는 것뿐이다. 아직 실행되지 않는다.</li><li><code>subscribe()</code>를 호출해야 실행된다. 이것을 구독이라고 한다.</li><li><code>fromSupplier</code>로 만든 Mono는 구독할 때마다 처음부터 다시 실행된다.</li></ul>
+  <pre class="code">Mono&lt;Integer&gt; mono = Mono.fromSupplier(count::incrementAndGet);
+Mono&lt;Integer&gt; twice = mono.then(mono);   // 아직 실행 안 됨. 실행하면 mono를 두 번 구독함
+String before = "조립만 하고 구독 전 실행 횟수: " + count.get();
+return twice
+    .map(n -> before + "\n두 번 구독 후 실행 횟수: " + count.get());</pre>
+  <div class="dias"><figure class="dia" data-dia="subscribe"></figure></div>
+  <button onclick="runText(this, 'lazy', 'out-lazy')">실행</button>
+  <pre id="out-lazy"></pre>
+  <h3>분석</h3><ul><li>컨트롤러가 <code>Mono</code>를 반환하면 WebFlux가 대신 구독해 준다.</li><li>만들기만 하고 반환하지 않은 <code>Mono</code>는 아무도 구독하지 않아 실행되지 않는다.</li></ul>
+  <details class="help"><summary>예시: 저장이 안 되는 버그</summary>
+    <pre class="code">// 잘못된 코드: 감사 기록 Mono를 만들기만 하고 버려서 저장되지 않는다
+Mono&lt;Order&gt; create(Order o) {
+    auditRepository.save(new Audit(o));
+    return orderRepository.save(o);
+}
+
+// 고친 코드: flatMap으로 이어서 주문 저장 뒤에 감사 기록도 저장된다
+Mono&lt;Order&gt; create(Order o) {
+    return orderRepository.save(o)
+        .flatMap(saved -&gt; auditRepository.save(new Audit(saved)).thenReturn(saved));
+}</pre></details>
+</section>
+
+<section id="exp3">
+  <h2>실험 3. 주요 연산자</h2>
+<div>
+  <h3>map · filter</h3>
+  <ul><li><code>map</code>은 값을 다른 값으로 바꾼다.</li><li><code>filter</code>는 조건에 맞는 값만 남긴다.</li><li><code>collectList</code>는 여러 값을 List 하나로 모은다.</li></ul>
+  <pre class="code">Flux.range(1, 6)
+    .filter(n -> n % 2 == 0)
+    .map(n -> n * 10)
+    .collectList()
+    .map(Object::toString)</pre>
+  <button onclick="runText(this, 'op/map', 'out-map')">실행</button>
+  <pre id="out-map"></pre>
+</div>
+<div>
+  <h3>flatMap</h3>
+  <ul><li>값을 받아 또 다른 <code>Mono</code>를 만드는 작업을 이어 붙인다. 예: ID로 DB 조회</li><li><code>Flux</code>에 쓰면 결과 순서가 바뀔 수 있다.<ul><li>여러 작업을 동시에 실행해서 먼저 끝난 것이 먼저 나온다.</li><li>순서를 지켜야 하면 <code>concatMap</code>을 쓴다.</li></ul></li></ul>
+  <pre class="code">Mono.just(7)
+    .flatMap(id -> findName(id))   // Mono&lt;String&gt; 반환</pre>
+  <button onclick="runText(this, 'op/flatmap', 'out-flatmap')">실행</button>
+  <pre id="out-flatmap"></pre>
+  <details class="help"><summary>예시: map과의 차이</summary>
+    <pre class="code">Mono.just(7).map(id -> findName(id))       // Mono&lt;Mono&lt;String&gt;&gt; — 안쪽 Mono는 실행되지 않음
+Mono.just(7).flatMap(id -> findName(id))   // Mono&lt;String&gt;</pre></details>
+</div>
+<div>
+  <h3>zip</h3>
+  <ul><li>여러 작업의 결과가 모두 도착하면 하나로 합친다.</li><li>작업들이 논블로킹이면 동시에 진행되어, 가장 느린 작업만큼만 걸린다.</li></ul>
+  <pre class="code">Mono.zip(Mono.just("kim"), Mono.just(100))
+    .map(t -> t.getT1() + ":" + t.getT2())</pre>
+  <button onclick="runText(this, 'op/zip', 'out-zip')">실행</button>
+  <pre id="out-zip"></pre>
+  <details class="help"><summary>예시: API 병렬 호출</summary><ul><li>회원 조회 200ms + 포인트 조회 300ms<ul><li><code>zip</code>: 약 300ms</li><li><code>flatMap</code>으로 순차 연결: 약 500ms</li></ul></li><li>작업 하나라도 결과가 없으면 합친 결과도 없다.<ul><li><code>defaultIfEmpty</code>로 결과가 없을 때 쓸 값을 정할 수 있다.</li></ul></li></ul></details>
+</div>
+<div>
+  <h3>onErrorResume</h3>
+  <ul><li>에러가 나면 에러 대신 미리 정한 다른 <code>Mono</code>의 결과를 쓴다.</li></ul>
+  <pre class="code">Mono.&lt;String&gt;error(new IllegalStateException("조회 실패"))
+    .onErrorResume(e -> Mono.just("기본값"))</pre>
+  <button onclick="runText(this, 'op/error', 'out-error')">실행</button>
+  <pre id="out-error"></pre>
+</div>
+</section>
+
+<section id="exp4">
+  <h2>실험 4. Flux로 결과를 하나씩 보내기 (SSE)</h2>
+  <ul><li>결과를 모두 모으지 않고, 하나 만들어질 때마다 브라우저로 보낸다.</li><li>서버가 0.5초마다 1건씩 모두 5건을 보낸다.</li><li>다음 결과를 기다리는 0.5초 동안 스레드는 다른 일을 한다.</li></ul>
+  <button onclick="runFlux(this)">실행</button>
+  <div id="out-flux"></div>
+  <h3>네트워크 바에서 확인할 것</h3>
+  <ul><li>요청은 1개다. 응답 하나를 끊지 않고 5건을 이어서 보내기 때문이다.</li><li>"서버 응답 대기"는 약 0.5초, "받기"는 약 2초다.</li><li>"상태"는 -로 나온다. 5건을 다 받은 뒤 화면이 연결을 직접 닫아서, 브라우저가 상태 코드를 알려 주지 않는다.</li><li>F12의 Network에서 <code>flux</code> 요청을 누르고 EventStream을 열면 0.5초마다 한 줄씩 늘어난다.</li></ul>
+  <details class="help"><summary>예시: 언제 쓰나</summary><ul><li>진행률 알림</li><li>로그 스트리밍</li><li>시세 갱신</li><li>이 화면의 요청 현황판</li></ul></details>
+</section>
+
+<script src="/webflux.js"></script>
+</body>
+</html>

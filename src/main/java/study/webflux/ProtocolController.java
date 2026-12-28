@@ -23,7 +23,7 @@ import reactor.netty.http.client.HttpClient;
 import reactor.netty.resources.LoopResources;
 
 /**
- * HTTP/2·HTTP/3 실험 API. http2.html, http3.html이 부른다.
+ * HTTP/2·HTTP/3 실험 API. http2.js, http3.js가 부른다.
  * 비교용 HTTP/1.1 서버(다른 포트)에서도 부를 수 있도록 CORS를 연다.
  */
 @RestController
@@ -48,7 +48,7 @@ public class ProtocolController {
     private final ProtocolServers servers;
     private final Environment env;
     private final ObjectMapper objectMapper;
-    private final MonitorHub hub;   // 공장 현황판 방송용 (실험 내용과는 상관없음)
+    private final MonitorHub hub;   // 요청 현황판 방송용 (실험 내용과는 상관없음)
 
     public ProtocolController(ProtocolServers servers, Environment env, ObjectMapper objectMapper, MonitorHub hub) {
         this.hub = hub;
@@ -115,7 +115,7 @@ public class ProtocolController {
                 // 자체 서명 인증서라 검증을 끈다 (실험용. 실제 서비스에서는 절대 금지)
                 .secure(spec -> spec.sslContext(Http3SslContextSpec.forClient()
                         .configure(b -> b.trustManager(InsecureTrustManagerFactory.INSTANCE))))
-                // 블로킹 실험에서 서버 웨이터가 6초 멈추면 QUIC 응답(ACK)도 멈춘다. 유휴 시간이 짧으면 클라이언트가 연결을 끊어 버림
+                // 블로킹 실험에서 서버 이벤트 루프가 6초 멈추면 QUIC 응답(ACK)도 멈춘다. 유휴 시간이 짧으면 클라이언트가 연결을 끊어 버림
                 .http3Settings(s -> s.idleTimeout(Duration.ofSeconds(30))
                         .maxData(10_000_000)
                         .maxStreamDataBidirectionalLocal(1_000_000)
@@ -129,9 +129,7 @@ public class ProtocolController {
         return Flux.range(1, Math.max(1, Math.min(count, 20)))
                 .flatMap(n -> {
                     String tag = run == null ? "" : "?run=" + run + "&n=" + n;
-                    if (run != null) {
-                        hub.emit(new MonitorHub.Tag(run, n, "HTTP/3.0", 0, "/api/proto/" + target), "sent");
-                    }
+                    hub.sent(run, n, "HTTP/3.0", "/api/proto/" + target);
                     return client.get().uri(base + target + tag).responseSingle((res, body) -> {
                         clientProtocol[0] = res.version().text();
                         return body.asString();

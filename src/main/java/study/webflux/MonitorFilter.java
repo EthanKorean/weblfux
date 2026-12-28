@@ -28,7 +28,7 @@ public class MonitorFilter implements WebFilter {
         ServerHttpRequest request = exchange.getRequest();
         String run = request.getQueryParams().getFirst("run");
         String n = request.getQueryParams().getFirst("n");
-        if (run == null || n == null) {
+        if (run == null || run.isEmpty() || n == null) {
             return chain.filter(exchange);
         }
         MonitorHub.Tag tag = new MonitorHub.Tag(run, parse(n), protocol(request), clientPort(request),

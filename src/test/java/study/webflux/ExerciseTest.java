@@ -18,20 +18,20 @@ import reactor.test.StepVerifier;
  */
 class ExerciseTest {
 
-    // MonitorHub는 공장 현황판 방송용. 꼬리표(?run=) 없는 가짜 요청을 넘기면 방송하지 않음
+    // MonitorHub는 요청 현황판 방송용. 꼬리표(?run=) 없는 가짜 요청을 넘기면 방송하지 않음
     private final LabController controller = new LabController(new MonitorHub());
     private final MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/"));
 
-    // 실험 1
+    // 실험 5
     @Test
     void mono는_결과_하나() {
         StepVerifier.create(controller.mono())
-                // 가벼운 작업이라 요청을 받은 스레드가 그대로 끝냄 (화면 실험 1의 설명)
+                // 가벼운 작업이라 요청을 받은 스레드가 그대로 끝냄 (화면 실험 5의 설명)
                 .expectNextMatches(r -> r.receivedBy().equals(r.finishedBy()))
                 .verifyComplete();
     }
 
-    // 실험 2
+    // 실험 4
     @Test
     void flux는_5개_뒤_done_이벤트() {
         StepVerifier.Step<ServerSentEvent<String>> step =
@@ -45,7 +45,7 @@ class ExerciseTest {
         step.expectNextMatches(e -> "done".equals(e.event())).verifyComplete();
     }
 
-    // 실험 3
+    // 실험 2
     @Test
     void 구독_전엔_0_두_번_구독하면_2() {
         StepVerifier.create(controller.lazy())
@@ -53,7 +53,7 @@ class ExerciseTest {
                 .verifyComplete();
     }
 
-    // 실험 4-B: 예약만 하고 스레드를 놓아줌. 1초 전엔 결과가 없고 1초가 되면 나옴
+    // 실험 1-B: 예약만 하고 스레드를 놓아줌. 1초 전엔 결과가 없고 1초가 되면 나옴
     @Test
     void 논블로킹은_1초_예약_뒤에_결과() {
         StepVerifier.withVirtualTime(() -> controller.nonBlocking(exchange))
@@ -64,7 +64,7 @@ class ExerciseTest {
                 .verifyComplete();
     }
 
-    // 실험 6
+    // 실험 3
     @Test
     void 짝수만_골라_10배() {
         StepVerifier.create(controller.operator("map"))

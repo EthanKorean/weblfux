@@ -5,16 +5,28 @@ function clearOut(id) { $(id).textContent = ''; }
 
 const Lab = (() => {
   // 주제마다 단계별 페이지로 나뉜다. 페이지는 <body data-page="주제" data-step="번호">
+  // [주소, 이름, 묶음 이름]. 묶음 이름을 적으면 메뉴에서 그 단계 위에 표시한다
   const TOPICS = {
-    webflux: ['WebFlux', ['/', '왜 필요할까'], ['/webflux-2.html', '코드 작성'], ['/webflux-3.html', '블로킹 코드 다루기'], ['/webflux-4.html', '언제 사용될까'], ['/webflux-5.html', '심화']],
+    webflux: ['WebFlux',
+      ['/', '왜 필요할까'],
+      ['/webflux-2.html', '이벤트 루프'],
+      ['/webflux-3.html', 'Mono와 Flux'],
+      ['/webflux-4.html', '연산자'],
+      ['/webflux-5.html', '계층별 코드 비교'],
+      ['/webflux-6.html', '블로킹 코드 다루기'],
+      ['/webflux-7.html', '언제 사용될까'],
+      ['/webflux-8.html', '동시에 실행할 개수', '심화'],
+      ['/webflux-9.html', '백프레셔'],
+      ['/webflux-10.html', '시간 제한과 재시도'],
+      ['/webflux-11.html', '요청 정보 전달과 테스트']],
     http2: ['HTTP/2', ['/http2.html', '왜 필요할까'], ['/http2-2.html', '연결 맺기'], ['/http2-3.html', 'WebFlux에서 쓸 때'], ['/http2-4.html', '심화']],
     http3: ['HTTP/3', ['/http3.html', '왜 필요할까'], ['/http3-2.html', '연결 맺기'], ['/http3-3.html', 'WebFlux에서 쓸 때'], ['/http3-4.html', '심화']],
   };
   const topic = () => TOPICS[document.body.dataset.page] || [''];
   const step = () => Number(document.body.dataset.step) || 0;
 
-  // ?check: 실험 요청이 아니라는 표시. 네트워크 바에 나오지 않는다
   // 서버가 알려 주는 포트 정보 (기본 서버, HTTP/2, HTTP/1.1+TLS, HTTP/3, 현황판 방송)
+  // ?check: 실험 요청이 아니라는 표시. 네트워크 바에 나오지 않는다
   const info = fetch('/api/proto/info?check', { cache: 'no-store' }).then(r => r.json());
 
   // 지금 접속한 주소(IP 또는 이름)는 그대로 두고 프로토콜·포트·경로만 바꾼 주소
@@ -48,10 +60,20 @@ const Lab = (() => {
     return protoName(nav && nav.nextHopProtocol);
   }
 
+  /** HTTP/2·3 화면(HTTPS)에서 WebFlux 화면으로 가는 링크. 같은 포트로 열면 실험이 HTTP/2로 실행되므로 기본 서버로 보낸다 */
+  function linkToMain(i) {
+    if (document.body.dataset.page === 'webflux' || !i || !i.mainPort) return;
+    const pages = TOPICS.webflux.slice(1).map(([href]) => href);
+    document.querySelectorAll('a[href^="/"]').forEach(a => {
+      if (pages.includes(a.pathname)) a.href = urlFor('http:', i.mainPort, a.pathname) + a.hash;
+    });
+  }
+
   async function renderMenu() {
     const el = document.getElementById('menu');
     if (!el) return;
     const i = await info.catch(() => null);
+    linkToMain(i);
     const page = document.body.dataset.page;
     const h2 = i && i.h2Port;
     const items = [
@@ -81,11 +103,23 @@ const Lab = (() => {
     }
   }
 
+  /** 페이지의 <section id="prep"></section>를 채운다. 제목을 목차에 넣어야 하므로 목차보다 먼저 부른다 */
+  function renderPrep(box) {
+    box.innerHTML = `
+      <h2>준비 점검</h2>
+      <ul class="guide"><li>이 화면의 실험은 HTTPS 포트 3개로 요청을 보낸다.</li><li>모두 <b style="color:var(--done)">✔ 준비됨</b>으로 나와야 실험할 수 있다.</li></ul>
+      <ul class="prep"></ul>
+      <button class="sub">다시 확인</button>
+      <details class="help guide"><summary>인증서 경고가 뜨는 이유</summary><ul><li>이 서버의 인증서는 공인 기관이 아니라 이 서버가 직접 만든 것이라 브라우저가 경고한다.</li><li>경고 화면에서 <b>고급 → 계속</b>을 누른다. 포트마다 한 번씩 해야 한다.</li><li>서버를 켤 때 인증서가 없으면 <code>scripts/make-cert.sh</code>가 만든다.<ul><li><code>certs/</code> 폴더에 저장되고 git에는 올라가지 않는다.</li><li>서버 PC의 IP가 인증서 안에 들어간다.</li></ul></li></ul></details>`;
+    box.querySelector('button').addEventListener('click', () => prepCheck(box));
+  }
+
   /**
    * HTTPS 준비 점검: 실험에 쓰는 HTTPS 포트마다 브라우저가 인증서를 받아들였는지 확인한다.
    * 자체 서명 인증서라 처음엔 브라우저가 막는다. 실패한 곳은 링크를 열어 "고급 → 계속"을 누르면 된다.
    */
-  async function prepCheck(listEl) {
+  async function prepCheck(box) {
+    const listEl = box.querySelector('.prep');
     const i = await info;
     const targets = [
       [`이 페이지 (HTTP/2, ${i.h2Port})`, urlFor('https:', i.h2Port, '/api/proto/whoami') + '?check'],
@@ -94,6 +128,12 @@ const Lab = (() => {
     ];
     listEl.innerHTML = targets.map(([label]) => `<li><span class="s wait">확인 중</span> ${label}</li>`).join('');
     const results = await Promise.all(targets.map(([, url]) => reachable(url)));
+    const ready = results.every(Boolean);
+    box.querySelectorAll('.guide').forEach(e => { e.hidden = ready; });   // 문제가 없으면 한 줄로 줄인다
+    if (ready) {
+      listEl.innerHTML = `<li><span class="s ok">✔ 준비됨</span> 실험에 쓰는 HTTPS 포트 ${targets.length}개에 모두 연결된다</li>`;
+      return;
+    }
     listEl.innerHTML = targets.map(([label, url], k) => results[k]
       ? `<li><span class="s ok">✔ 준비됨</span> ${label}</li>`
       : `<li><span class="s bad">✖ 막힘</span> ${label} → <a href="${url}" target="_blank">이 링크를 열어</a> 경고 화면에서 <b>고급 → 계속(안전하지 않음)</b>을 누른 뒤, 이 페이지를 새로고침</li>`).join('');
@@ -117,6 +157,13 @@ const Lab = (() => {
     const row = table.tBodies[0].insertRow();
     cells.forEach(c => row.insertCell().textContent = c);
     return row;
+  }
+
+  /** 큰 제목과 탭 제목. 단계 번호와 이름은 TOPICS에만 적는다. 페이지의 h1에는 <small>부제목</small>만 둔다 */
+  function renderTitle() {
+    const [name, ...steps] = topic();
+    document.querySelector('h1').prepend(`${step()}단계. ${steps[step() - 1][1]} `);
+    document.title = `WebFlux · ${name === 'WebFlux' ? '' : name + ' '}${step()}단계`;
   }
 
   /** 페이지 끝의 이전·다음 단계 버튼 */
@@ -191,7 +238,12 @@ const Lab = (() => {
       box.firstChild.textContent = topic()[0] + ' 단계';
       const list = box.appendChild(document.createElement('ol'));
       list.className = 'steps';
-      topic().slice(1).forEach(([href, name], k) => {
+      topic().slice(1).forEach(([href, name, part], k) => {
+        if (part) {
+          const head = list.appendChild(document.createElement('li'));
+          head.className = 'group';
+          head.textContent = part;
+        }
         const li = list.appendChild(document.createElement('li'));
         const a = li.appendChild(document.createElement('a'));
         a.href = href;
@@ -275,6 +327,13 @@ const Lab = (() => {
     mark();
   }
 
-  document.addEventListener('DOMContentLoaded', () => { renderToc(renderMenu()); renderPager(); if ($('prep')) prepCheck($('prep')); });
-  return { info, urlFor, protoName, usedProtocol, prepCheck, locked, record };
+  document.addEventListener('DOMContentLoaded', () => {
+    const prep = $('prep');
+    renderTitle();
+    if (prep) renderPrep(prep);
+    renderToc(renderMenu());
+    renderPager();
+    if (prep) prepCheck(prep);
+  });
+  return { info, urlFor, protoName, usedProtocol, locked, record };
 })();

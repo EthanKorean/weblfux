@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WebFlux · HTTP/2</title>
+<title>WebFlux</title>
 <link rel="stylesheet" href="/common.css">
 <script src="/nav.js"></script>
 <script src="/tooltip.js"></script>
@@ -14,7 +14,7 @@
 </head>
 <body data-page="http2" data-step="1">
 <nav class="menu" id="menu"></nav>
-<h1>1단계. 왜 필요할까 <small>연결 하나로 여러 요청을 동시에 주고받는 HTTP</small></h1>
+<h1><small>연결 하나로 여러 요청을 동시에 주고받는 HTTP</small></h1>
 
 <h2>1. 어떤 문제를 해결하나</h2>
 <ul><li>HTTP/1.1은 연결 하나에서 요청을 한 번에 하나만 처리한다.<ul><li>브라우저는 앞 요청의 응답이 끝나야 그 연결로 다음 요청을 보낸다.</li><li>표준에는 응답을 기다리지 않고 보내는 방법(파이프라이닝)도 있다. 하지만 응답은 요청한 순서대로 와야 해서, 브라우저는 쓰지 않는다.</li></ul></li><li>그래서 브라우저는 연결을 여러 개 연다. 하지만 서버 주소(호스트와 포트)마다 최대 6개까지만 연다.</li><li>요청이 7개 이상이면 7번째부터는 앞 요청이 끝날 때까지 기다린다.</li></ul>
@@ -44,30 +44,11 @@
 HTTP/2     연결 A: #1 #2 #3 … #12 를 한꺼번에 보냄</pre></details></dd></div>
 </dl>
 
-<section>
-  <h2>준비 점검</h2>
-  <ul><li>이 화면의 실험은 HTTPS 포트 3개로 요청을 보낸다.</li><li>모두 <b style="color:var(--done)">✔ 준비됨</b>으로 나와야 실험할 수 있다.</li></ul>
-  <ul class="prep" id="prep"></ul>
-  <button class="sub" onclick="Lab.prepCheck($('prep'))">다시 확인</button>
-  <details class="help"><summary>인증서 경고가 뜨는 이유</summary><ul><li>이 서버의 인증서는 공인 기관이 아니라 이 서버가 직접 만든 것이라 브라우저가 경고한다.</li><li>경고 화면에서 <b>고급 → 계속</b>을 누른다. 포트마다 한 번씩 해야 한다.</li><li>서버를 켤 때 인증서가 없으면 <code>scripts/make-cert.sh</code>가 만든다.<ul><li><code>certs/</code> 폴더에 저장되고 git에는 올라가지 않는다.</li><li>서버 PC의 IP가 인증서 안에 들어간다.</li></ul></li></ul></details>
-</section>
-
-<section id="network-guide">
-  <h2>실험 보는 방법</h2>
-  <ul><li>실험 버튼을 누르면 브라우저가 서버로 요청을 보낸다. 결과는 두 곳에서 본다.</li></ul>
-  <table>
-    <tr><th></th><th>위치</th><th>보여 주는 것</th></tr>
-    <tr><th>요청 현황판</th><td>실험 버튼 아래</td><td>서버가 요청을 처리하는 과정</td></tr>
-    <tr><th>네트워크 바</th><td>화면 맨 아래</td><td>브라우저가 요청을 보내고 응답을 받은 시간</td></tr>
-  </table>
-  <h3>요청 현황판</h3>
-  <ul><li><code>#1</code>, <code>#2</code>는 요청 번호다. 요청이 처리되는 순서대로 ①에서 ⑤까지 이동한다.<ul><li>① 보낸 요청 → ② 연결 → ③ 이벤트 루프 → ④ 1초를 기다리는 곳 → ⑤ 완료</li></ul></li><li>③의 이벤트 루프는 일하는 중이면 초록, 멈추면 빨강이다.</li><li>아래 타임라인의 막대에 마우스를 올리면 걸린 시간과 기다린 이유가 나온다.</li></ul>
-  <h3>네트워크 바</h3>
-  <ul><li>실험을 실행한 뒤 바를 누르면 요청별 시간이 펼쳐진다.</li><li>표의 줄에 마우스를 올리면 요청과 응답의 헤더와 바디가 나온다.<ul><li>요청 헤더는 서버가 받은 값이다.</li></ul></li><li>시간 막대에 마우스를 올리면 구간별 시간이 나온다.</li><li>더 자세히 보려면 크롬에서 F12 → Network(네트워크)를 연다. 열 제목을 우클릭해 Protocol과 Connection ID를 켠다.</li></ul>
-</section>
+<section id="prep"></section>
 
 <section id="exp1">
   <h2>실험 1. 요청 12개를 동시에 보내면</h2>
+  <p class="need"><b>먼저 알아야 할 것</b> <a href="/#network-guide">실험 보는 방법</a></p>
   <ul><li>1초 걸리는 논블로킹 요청 12개를 동시에 보낸다.</li><li>확인할 것: 연결이 몇 개 생기는지, 모두 끝날 때까지 몇 초 걸리는지</li></ul>
   <table>
     <tr><th></th><th>연결</th><th>예상 시간</th><th>계산</th></tr>

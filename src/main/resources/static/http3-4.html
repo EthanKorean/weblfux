@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WebFlux · HTTP/3 4단계</title>
+<title>WebFlux</title>
 <link rel="stylesheet" href="/common.css">
 <script src="/nav.js"></script>
 <script src="/tooltip.js"></script>
@@ -14,12 +14,9 @@
 </head>
 <body data-page="http3" data-step="4">
 <nav class="menu" id="menu"></nav>
-<h1>4단계. 심화 <small>0-RTT, 소켓 나누기, 실제 서비스에 적용할 때</small></h1>
+<h1><small>0-RTT, 소켓 나누기, 실제 서비스에 적용할 때</small></h1>
 
-<h2>1. 이벤트 루프 여러 개로 나누기 (SO_REUSEPORT)</h2>
-<ul><li>3단계에서는 UDP 소켓이 1개라 이벤트 루프도 1개만 일했다.</li><li><code>SO_REUSEPORT</code>를 켜면 같은 포트에 UDP 소켓을 여러 개 열 수 있다.<ul><li>소켓마다 다른 이벤트 루프가 맡는다.</li><li>운영체제가 보낸 쪽의 IP와 포트를 보고 어느 소켓에 넣을지 고른다.</li></ul></li><li>주의: 사용자의 IP가 바뀌면 데이터가 다른 소켓으로 들어갈 수 있다.<ul><li>그 소켓은 이 연결을 모르기 때문에 연결 이전이 실패할 수 있다.</li><li>연결 ID를 보고 원래 소켓으로 보내는 처리가 따로 필요하다.</li></ul></li></ul>
-
-<h2>2. 0-RTT: 왕복 없이 첫 요청 보내기</h2>
+<h2>1. 0-RTT: 왕복 없이 첫 요청 보내기</h2>
 <h3>무엇</h3>
 <ul><li>전에 접속했던 서버라면, 연결을 맺는 첫 데이터에 요청을 함께 넣어 보내는 기능이다.</li></ul>
 <h3>이유</h3>
@@ -31,6 +28,20 @@
   <tr><th>QUIC, 처음 접속</th><td>1번</td></tr>
   <tr><th>QUIC 0-RTT, 다시 접속</th><td>0번</td></tr>
 </table>
+
+<section id="exp5">
+  <h2>실험 5. 첫 응답까지 걸리는 시간 (계산)</h2>
+  <ul><li>실제 통신이 아니라 왕복 횟수로 계산한 값이다.<ul><li>같은 PC나 내부망에서는 왕복 시간이 0에 가까워 차이를 볼 수 없다.</li></ul></li><li>서버까지 한 번 왕복하는 시간을 고르면 세 방법을 비교한다.</li><li>서버가 요청을 처리하는 시간은 넣지 않았다.</li></ul>
+  <button class="h3" onclick="firstResponse(10)">10ms (가까운 서버)</button>
+  <button class="h3" onclick="firstResponse(50)">50ms (먼 서버, 모바일)</button>
+  <button class="h3" onclick="firstResponse(200)">200ms (해외 서버)</button>
+  <div id="out-5"></div>
+  <h3>분석</h3>
+  <ul><li>왕복 시간이 길수록 줄어드는 시간도 커진다.<ul><li>왕복 10ms: TCP + TLS보다 QUIC이 10ms 빠르다.</li><li>왕복 200ms: 200ms 빠르다. 0-RTT는 400ms 빠르다.</li></ul></li><li>연결을 이미 맺은 뒤의 요청은 세 방법 모두 왕복 1번으로 같다.</li></ul>
+</section>
+
+<h2>2. 이벤트 루프 여러 개로 나누기 (SO_REUSEPORT)</h2>
+<ul><li>3단계에서는 UDP 소켓이 1개라 이벤트 루프도 1개만 일했다.</li><li><code>SO_REUSEPORT</code>를 켜면 같은 포트에 UDP 소켓을 여러 개 열 수 있다.<ul><li>소켓마다 다른 이벤트 루프가 맡는다.</li><li>운영체제가 보낸 쪽의 IP와 포트를 보고 어느 소켓에 넣을지 고른다.</li></ul></li><li>주의: 사용자의 IP가 바뀌면 데이터가 다른 소켓으로 들어갈 수 있다.<ul><li>그 소켓은 이 연결을 모르기 때문에 연결 이전이 실패할 수 있다.</li><li>연결 ID를 보고 원래 소켓으로 보내는 처리가 따로 필요하다.</li></ul></li></ul>
 
 <h2>3. 헤더 압축 (QPACK)</h2>
 <ul><li>HTTP/2의 헤더 압축(HPACK)은 헤더가 보낸 순서대로 도착해야 풀 수 있다.</li><li>HTTP/3는 요청끼리 순서를 맞추지 않으므로 HPACK을 그대로 쓸 수 없다.</li><li>QPACK은 순서가 바뀌어 도착해도 되도록 고친 방식이다.<ul><li>아직 도착하지 않은 표 항목을 쓴 요청은 기다릴 수 있다.</li></ul></li></ul>
@@ -51,17 +62,6 @@
   <tr><th>해외 사용자가 많음</th><td>크다. 왕복 시간이 길어 왕복을 줄인 만큼 빨라진다.</td></tr>
   <tr><th>회사 내부망, 서버끼리 통신</th><td>거의 없다. 패킷이 사라지지 않고 왕복 시간이 짧다.</td></tr>
 </table>
-
-<section id="exp5">
-  <h2>실험 5. 첫 응답까지 걸리는 시간 (계산)</h2>
-  <ul><li>실제 통신이 아니라 왕복 횟수로 계산한 값이다.<ul><li>같은 PC나 내부망에서는 왕복 시간이 0에 가까워 차이를 볼 수 없다.</li></ul></li><li>서버까지 한 번 왕복하는 시간을 고르면 세 방법을 비교한다.</li><li>서버가 요청을 처리하는 시간은 넣지 않았다.</li></ul>
-  <button class="h3" onclick="firstResponse(10)">10ms (가까운 서버)</button>
-  <button class="h3" onclick="firstResponse(50)">50ms (먼 서버, 모바일)</button>
-  <button class="h3" onclick="firstResponse(200)">200ms (해외 서버)</button>
-  <div id="out-5"></div>
-  <h3>분석</h3>
-  <ul><li>왕복 시간이 길수록 줄어드는 시간도 커진다.<ul><li>왕복 10ms: TCP + TLS보다 QUIC이 10ms 빠르다.</li><li>왕복 200ms: 200ms 빠르다. 0-RTT는 400ms 빠르다.</li></ul></li><li>연결을 이미 맺은 뒤의 요청은 세 방법 모두 왕복 1번으로 같다.</li></ul>
-</section>
 
 <script src="/http3.js"></script>
 </body>

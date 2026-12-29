@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebFlux</title>
+<link rel="stylesheet" href="/common.css">
+<script src="/nav.js"></script>
+<script src="/tooltip.js"></script>
+<script src="/factory.js"></script>
+<script src="/network.js"></script>
+<script src="/diagram.js"></script>
+<script src="/code.js"></script>
+</head>
+<body data-page="webflux" data-step="7">
+<nav class="menu" id="menu"></nav>
+<h1><small>Spring MVC, Node.js, HTTP 버전과의 관계</small></h1>
+
+<h2>1. WebFlux와 Spring MVC 중 고르기</h2>
+<table>
+  <tr><th>서버가 하는 일</th><th>알맞은 것</th><th>이유</th></tr>
+  <tr><th>외부 API를 많이 호출</th><td>WebFlux</td><td>기다리는 요청이 많아도 스레드가 늘지 않는다.</td></tr>
+  <tr><th>채팅, 알림처럼 연결을 오래 유지</th><td>WebFlux</td><td>연결을 유지하는 것과 데이터를 보내는 것이 모두 논블로킹이다. Spring MVC도 <code>SseEmitter</code>로 할 수 있지만, 보내는 동안 스레드가 멈춘다.</td></tr>
+  <tr><th>JPA로 조회하고 저장</th><td>Spring MVC</td><td>JPA는 스레드를 멈춘다. WebFlux의 효과를 얻으려면 DB 코드까지 새로 써야 한다.</td></tr>
+  <tr><th>이미지 변환처럼 CPU로 계산</th><td>Spring MVC</td><td>기다리는 시간이 없어 논블로킹으로 얻는 것이 없다.</td></tr>
+  <tr><th>동시 요청이 적음</th><td>Spring MVC</td><td>스레드가 부족하지 않으므로 코드가 단순한 쪽이 낫다.</td></tr>
+</table>
+<h3>WebFlux를 써도 달라지지 않는 것</h3>
+<ul><li>요청 하나가 걸리는 시간은 거의 같다. DB가 1초 걸리면 둘 다 1초다.</li><li>달라지는 것은 같은 수의 스레드로 동시에 처리할 수 있는 요청 수다.</li></ul>
+<h3>가상 스레드</h3>
+<ul><li>Java 21부터 쓸 수 있는 가벼운 스레드다.</li><li>Spring MVC의 코드를 그대로 두고 기다리는 동안의 스레드 낭비를 줄인다.<ul><li>가상 스레드가 멈춰서 기다리는 동안, 그것을 실행하던 실제 스레드는 다른 일을 한다.</li><li>Java 21~23에서는 <code>synchronized</code> 안에서 기다리면 실제 스레드도 멈춘다. Java 24부터 대부분 해결됐다.</li></ul></li><li>Spring Boot 3.2부터 <code>spring.threads.virtual.enabled=true</code>로 켠다.</li><li>동시 요청이 많아 스레드가 부족한 것만 문제라면, WebFlux로 바꾸기 전에 먼저 검토한다.</li></ul>
+
+<h2>2. Node.js와 비교</h2>
+<h3>비슷한 점</h3>
+<ul><li>둘 다 이벤트 루프로 요청을 처리하는 논블로킹 방식이다.</li><li>둘 다 DB나 외부 API 응답을 기다리는 동안 다른 요청을 처리한다.</li><li>둘 다 이벤트 루프를 멈추는 코드를 쓰면 다른 요청까지 늦어진다.</li></ul>
+<h3>결정적인 차이: 내 코드를 실행하는 이벤트 루프의 수</h3>
+<ul><li><b>Node.js는 기본적으로 프로세스 하나에 이벤트 루프가 1개다.</b><ul><li>이벤트 루프가 멈추면 그 프로세스로 들어온 모든 요청이 멈춘다.</li><li>CPU 코어를 여러 개 쓰려면 보통 프로세스를 여러 개 띄운다 (<code>cluster</code>, PM2).</li></ul></li><li><b>WebFlux는 프로세스 하나에 이벤트 루프가 여러 개다.</b><ul><li>이벤트 루프 하나가 멈추면 그 루프가 맡은 연결만 멈춘다.</li><li>프로세스 하나로 CPU 코어를 여러 개 쓴다.</li><li>대신 여러 스레드가 같은 변수를 동시에 바꾸지 않도록 조심해야 한다.</li></ul></li></ul>
+<table>
+  <tr><th></th><th>Node.js</th><th>WebFlux</th></tr>
+  <tr><th>내 코드를 실행하는 이벤트 루프</th><td>기본은 프로세스당 1개 (<code>worker_threads</code>로 늘릴 수 있음)</td><td>여러 개 (기본값은 CPU 코어 수, 최소 4개)</td></tr>
+  <tr><th>DB, HTTP 라이브러리</th><td>대부분 처음부터 논블로킹</td><td>JDBC, JPA처럼 블로킹인 것이 많아 골라 써야 함</td></tr>
+  <tr><th>나중에 올 결과</th><td><code>Promise</code>, 만들면 보통 바로 시작</td><td><code>Mono</code>, 구독해야 시작 (<a href="/webflux-3.html#exp2">실험 2</a>)</td></tr>
+</table>
+<details class="help"><summary>예시: 같은 일을 하는 코드</summary><pre class="code">// Node.js
+const user = await findUser(id);
+const orders = await findOrders(user.id);
+
+// WebFlux
+findUser(id)
+    .flatMap(user -&gt; findOrders(user.id()))</pre><ul><li>둘 다 사용자를 조회한 뒤 그 사용자의 주문을 조회한다.</li><li>두 조회를 기다리는 동안 이벤트 루프는 다른 요청을 처리한다.</li></ul></details>
+
+<h2>3. HTTP 버전과의 관계</h2>
+<ul><li>WebFlux는 HTTP/1.1, HTTP/2, HTTP/3에서 똑같이 동작한다. 컨트롤러 코드도 바꾸지 않는다.<ul><li>HTTP 버전: 브라우저와 서버가 데이터를 주고받는 방식. Reactor Netty가 처리한다.</li><li>WebFlux: 받은 요청을 스레드가 처리하는 방식</li></ul></li><li>다만 이벤트 루프를 멈추는 코드가 있으면, 버전에 따라 느려지는 정도가 다르다.</li></ul>
+<table>
+  <tr><th></th><th>1초 멈추는 요청 6개 (이벤트 루프 2개)</th><th>이유</th></tr>
+  <tr><th>HTTP/1.1</th><td>3~4초</td><td>연결 6개를 이벤트 루프 2개가 나눠 맡는다.</td></tr>
+  <tr><th>HTTP/2</th><td>약 6초</td><td>연결 1개를 이벤트 루프 1개가 맡는다.</td></tr>
+  <tr><th>HTTP/3</th><td>약 6초</td><td>UDP 소켓 1개를 이벤트 루프 1개가 맡는다.</td></tr>
+</table>
+<ul><li>상단 메뉴의 HTTP/2, HTTP/3 화면에서 직접 실행해 볼 수 있다.</li></ul>
+
+</body>
+</html>

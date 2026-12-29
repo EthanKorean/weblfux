@@ -14,7 +14,7 @@
 </head>
 <body data-page="webflux" data-step="1">
 <nav class="menu" id="menu"></nav>
-<h1>1단계. 왜 필요할까 <small>스레드 몇 개로 많은 요청을 처리하는 논블로킹 웹 프레임워크</small></h1>
+<h1><small>스레드 몇 개로 많은 요청을 처리하는 논블로킹 웹 프레임워크</small></h1>
 
 <h2>1. 어떤 문제를 해결하나</h2>
 <ul><li>기존 Spring MVC는 요청 하나를 스레드 하나가 끝까지 맡는다.</li><li>컨트롤러가 DB나 외부 API를 호출하면, 그 스레드는 응답이 올 때까지 멈춰서 기다린다.<ul><li>이렇게 <b>스레드가 멈춰서 기다리는 것</b>을 <b>블로킹</b>이라고 한다.</li></ul></li><li>동시 요청이 늘면 기다리기만 하는 스레드도 그만큼 늘어난다.<ul><li>스레드마다 메모리를 쓴다.</li><li>스레드가 모두 사용 중이면 새 요청은 줄을 서야 한다.</li></ul></li></ul>
@@ -27,72 +27,22 @@
   <tr><th>요청과 스레드</th><td>요청 1개를 스레드 1개가 끝까지 맡음</td><td>스레드 몇 개가 모든 요청을 나눠 처리</td></tr>
   <tr><th>DB 응답을 기다릴 때</th><td>스레드가 멈춰서 기다림</td><td>스레드가 다른 요청을 처리</td></tr>
   <tr><th>스레드 수 (기본값)</th><td>최대 200개 (Tomcat)</td><td>CPU 코어 수만큼, 최소 4개 (Reactor Netty)</td></tr>
-  <tr><th rowspan="2">컨트롤러가 반환하는 값<br><small><a href="/webflux-2.html">2단계</a>에서 설명</small></th><td>1건: 결과 (<code>User</code>)</td><td>1건: 나중에 올 결과 (<code>Mono&lt;User&gt;</code>)</td></tr>
+  <tr><th rowspan="2">컨트롤러가 반환하는 값<br><small><a href="/webflux-3.html">3단계</a>에서 설명</small></th><td>1건: 결과 (<code>User</code>)</td><td>1건: 나중에 올 결과 (<code>Mono&lt;User&gt;</code>)</td></tr>
   <tr><td>목록: 결과 목록 (<code>List&lt;User&gt;</code>)</td><td>목록: 나중에 하나씩 올 결과 (<code>Flux&lt;User&gt;</code>)</td></tr>
   <tr><th>DB, 외부 API 호출 도구</th><td>JDBC, JPA, <code>RestTemplate</code></td><td>R2DBC, <code>WebClient</code></td></tr>
 </table>
 
-<h2>3. 핵심 개념</h2>
-<dl class="concepts">
-  <div><dt>논블로킹</dt><dd>
-    <h4>무엇</h4><ul><li>응답을 기다리는 동안 스레드가 다른 요청을 처리하는 방식이다.</li></ul>
-    <h4>이유</h4><ul><li>서버 요청은 DB나 외부 API를 기다리는 시간이 길다.</li><li>그 시간에 스레드를 놀리지 않기 위해서다.</li></ul>
-    <h4>기존과 차이</h4><ul><li>MVC: 응답이 올 때까지 다음 줄로 넘어가지 않는다.</li><li>WebFlux: "응답이 오면 할 일"만 등록하고 바로 넘어간다.</li></ul><details class="help"><summary>예시</summary><ul><li><code>webClient.get()…bodyToMono(User.class)</code><ul><li>① 요청을 보낸다.</li><li>② 스레드는 다른 요청을 처리하러 간다.</li><li>③ 응답이 도착하면 남은 처리를 실행한다.</li></ul></li></ul></details></dd></div>
-  <div><dt>이벤트 루프</dt><dd>
-    <h4>무엇</h4><ul><li>"요청 도착", "응답 도착" 같은 이벤트를 하나씩 꺼내 처리하는 스레드다.</li><li>스레드 이름은 <code>reactor-http-epoll-N</code> 또는 <code>reactor-http-nio-N</code>이다.<ul><li>직접 설정한 이름이 아니다. Reactor Netty가 운영체제에 맞춰 붙인다.</li></ul></li></ul>
-    <h4>이유</h4><ul><li>기다리는 스레드가 없으니, 스레드를 많이 둘 필요가 없다.</li><li>몇 개의 스레드가 이벤트가 생긴 연결만 찾아 처리하면 된다.</li></ul>
-    <h4>기존과 차이</h4><ul><li>MVC: 요청마다 스레드 풀에서 스레드를 하나 꺼내 쓴다.</li><li>WebFlux: 정해진 몇 개의 스레드가 계속 돌면서 처리한다.</li></ul><details class="help"><summary>예시</summary><ul><li>연결 100개를 이벤트 루프 2개가 나눠 맡으면 하나가 약 50개를 맡는다.</li><li>50개 중 데이터가 도착한 연결만 처리하고, 조용한 연결에는 시간을 쓰지 않는다.</li></ul></details><details class="help"><summary>스레드 이름이 정해지는 방식</summary><ul><li><code>reactor-http</code>: Reactor Netty의 기본 이름</li><li><code>epoll</code>, <code>nio</code>: 네트워크 입출력을 처리하는 방식<ul><li><code>epoll</code>: 리눅스 (x86_64). ARM 리눅스는 전용 라이브러리가 없으면 <code>nio</code>로 나온다.</li><li><code>nio</code>: 윈도우. Java 기본 방식이다.</li><li><code>kqueue</code>: macOS. 전용 라이브러리가 없으면 <code>nio</code>로 나온다.</li></ul></li><li><code>N</code>: 1부터 이벤트 루프 개수까지의 번호</li><li>이 프로젝트에서 직접 정한 것은 이벤트 루프 개수(2개)뿐이다.</li></ul></details></dd></div>
-  <div><dt>연결 배정</dt><dd>
-    <h4>무엇</h4><ul><li>연결이 생기면 이벤트 루프 하나가 그 연결을 맡는다.</li><li>연결이 닫힐 때까지 담당 이벤트 루프는 바뀌지 않는다.</li></ul>
-    <h4>이유</h4><ul><li>한 연결을 항상 같은 스레드가 처리하면 스레드끼리 데이터를 두고 충돌하지 않는다.</li><li>그래서 잠금(lock) 없이 빠르게 처리할 수 있다.</li></ul>
-    <h4>기존과 차이</h4><ul><li>MVC: 같은 연결의 요청이라도 매번 다른 스레드가 처리할 수 있다.</li><li>WebFlux: 같은 연결의 요청은 항상 같은 이벤트 루프가 받는다.</li></ul><details class="help"><summary>예시</summary><ul><li>이벤트 루프 1이 연결 A, C를 맡고, 이벤트 루프 2가 연결 B를 맡는다.</li><li>A로 들어온 요청은 모두 이벤트 루프 1이 받는다.</li></ul></details></dd></div>
-</dl>
+<h2 id="network-guide">3. 실험 보는 방법</h2>
+<ul><li>실험 버튼을 누르면 브라우저가 서버로 요청을 보낸다. 결과는 두 곳에서 본다.</li><li>실험은 2단계부터 있다.</li></ul>
+<table>
+  <tr><th></th><th>위치</th><th>보여 주는 것</th></tr>
+  <tr><th>요청 현황판</th><td>실험 버튼 아래</td><td>서버가 요청을 처리하는 과정</td></tr>
+  <tr><th>네트워크 바</th><td>화면 맨 아래</td><td>브라우저가 요청을 보내고 응답을 받은 시간</td></tr>
+</table>
+<h3>요청 현황판</h3>
+<ul><li><code>#1</code>, <code>#2</code>는 요청 번호다. 요청이 처리되는 순서대로 ①에서 ⑤까지 이동한다.<ul><li>① 보낸 요청 → ② 연결 → ③ 이벤트 루프 → ④ 1초를 기다리는 곳 → ⑤ 완료</li></ul></li><li>③의 이벤트 루프는 일하는 중이면 초록, 멈추면 빨강이다.</li><li>아래 타임라인의 막대에 마우스를 올리면 걸린 시간과 기다린 이유가 나온다.</li></ul>
+<h3>네트워크 바</h3>
+<ul><li>실험을 실행한 뒤 바를 누르면 요청별 시간이 펼쳐진다.</li><li>표의 줄에 마우스를 올리면 요청과 응답의 헤더와 바디가 나온다.<ul><li>요청 헤더는 서버가 받은 값이다.</li></ul></li><li>시간 막대에 마우스를 올리면 구간별 시간이 나온다.</li><li>더 자세히 보려면 크롬에서 F12 → Network(네트워크)를 연다. 열 제목을 우클릭해 Protocol과 Connection ID를 켠다.</li></ul>
 
-<section id="network-guide">
-  <h2>실험 보는 방법</h2>
-  <ul><li>실험 버튼을 누르면 브라우저가 서버로 요청을 보낸다. 결과는 두 곳에서 본다.</li></ul>
-  <table>
-    <tr><th></th><th>위치</th><th>보여 주는 것</th></tr>
-    <tr><th>요청 현황판</th><td>실험 버튼 아래</td><td>서버가 요청을 처리하는 과정</td></tr>
-    <tr><th>네트워크 바</th><td>화면 맨 아래</td><td>브라우저가 요청을 보내고 응답을 받은 시간</td></tr>
-  </table>
-  <h3>요청 현황판</h3>
-  <ul><li><code>#1</code>, <code>#2</code>는 요청 번호다. 요청이 처리되는 순서대로 ①에서 ⑤까지 이동한다.<ul><li>① 보낸 요청 → ② 연결 → ③ 이벤트 루프 → ④ 1초를 기다리는 곳 → ⑤ 완료</li></ul></li><li>③의 이벤트 루프는 일하는 중이면 초록, 멈추면 빨강이다.</li><li>아래 타임라인의 막대에 마우스를 올리면 걸린 시간과 기다린 이유가 나온다.</li></ul>
-  <h3>네트워크 바</h3>
-  <ul><li>실험을 실행한 뒤 바를 누르면 요청별 시간이 펼쳐진다.</li><li>표의 줄에 마우스를 올리면 요청과 응답의 헤더와 바디가 나온다.<ul><li>요청 헤더는 서버가 받은 값이다.</li></ul></li><li>시간 막대에 마우스를 올리면 구간별 시간이 나온다.</li><li>더 자세히 보려면 크롬에서 F12 → Network(네트워크)를 연다. 열 제목을 우클릭해 Protocol과 Connection ID를 켠다.</li></ul>
-</section>
-
-<section id="exp1">
-  <h2>실험 1. 이벤트 루프를 멈추지 않을 때와 멈출 때</h2>
-  <ul><li>1초 걸리는 요청 6개를 동시에 보낸다.</li><li>요청을 처리하는 이벤트 루프는 2개다.<ul><li>기본값보다 적게 줄였다 (<code>reactor.netty.ioWorkerCount=2</code>).</li><li>요청 6개만으로도 이벤트 루프가 멈췄을 때의 차이를 볼 수 있게 하기 위해서다.</li></ul></li><li>확인할 것: 6개가 모두 끝날 때까지 걸리는 시간</li></ul>
-  <pre class="code">// 멈추지 않을 때 (논블로킹): 1초 뒤에 알려 달라고 등록하고, 이벤트 루프는 다른 요청을 처리한다
-Mono.delay(Duration.ofSeconds(1)).map(tick -&gt; new Result(received, threadName()))
-
-// 멈출 때 (블로킹): 이벤트 루프가 1초 동안 멈춘다
-Mono.fromCallable(() -&gt; { Thread.sleep(1000); return new Result(received, threadName()); })</pre>
-  <table>
-    <tr><th></th><th>예상 시간</th><th>계산</th></tr>
-    <tr><th>논블로킹</th><td>1초</td><td>6개가 동시에 1초를 기다린다. 이벤트 루프는 멈추지 않는다.</td></tr>
-    <tr><th>블로킹</th><td>3초</td><td>이벤트 루프 2개가 한 번에 2개씩만 처리한다. 6 ÷ 2 × 1초</td></tr>
-  </table>
-  <div class="dias"><figure class="dia" data-dia="nonblocking"></figure><figure class="dia" data-dia="blocking"></figure></div>
-  <button onclick="runMany(this, 'non-blocking', 'out-load')">논블로킹 6개 (Mono.delay)</button>
-  <button onclick="runMany(this, 'blocking', 'out-load')">블로킹 6개 (Thread.sleep)</button>
-  <button class="sub" onclick="clearOut('out-load')">지우기</button>
-  <div class="board-slot"></div>
-  <div id="out-load"></div>
-  <h3>네트워크 바에서 확인할 것</h3>
-  <ul><li>논블로킹: 요청 6개의 "서버 응답 대기"가 모두 약 1초다.</li><li>블로킹: 1초, 2초, 3초로 늘어난다.<ul><li>이벤트 루프가 앞 요청 때문에 멈춰 있어서, 늦게 처리된 요청일수록 오래 기다린다.</li></ul></li></ul>
-  <h3>분석</h3>
-  <ul><li>논블로킹: 이벤트 루프 2개가 요청 6개를 모두 바로 받는다.<ul><li>1초가 지나면 타이머 스레드(<code>parallel-N</code>)가 남은 처리를 실행한다.</li><li>그래서 결과 표의 실행 스레드가 <code>parallel-N</code>으로 나온다.</li></ul></li><li>블로킹: 이벤트 루프 2개가 멈춰 있는 동안에는 나머지 요청 4개를 읽지도 못한다.</li><li><b>코드를 <code>Mono</code>로 감싸도 블로킹은 그대로다.</b><ul><li><code>fromCallable</code> 안의 코드도 요청을 받은 이벤트 루프가 실행하기 때문이다.</li></ul></li><li>블로킹은 3초보다 오래 걸릴 수도 있다.<ul><li>연결이 이벤트 루프에 4개, 2개로 나뉘면 4개를 맡은 쪽이 4초 걸린다.</li></ul></li></ul>
-  <details class="help"><summary>예시: 6개가 3초가 되는 과정</summary>
-    <pre>        0초        1초        2초        3초
-루프 1   [ #1 sleep ][ #3 sleep ][ #5 sleep ]
-루프 2   [ #2 sleep ][ #4 sleep ][ #6 sleep ]
-
-논블로킹: 루프가 타이머 6개를 등록하고 다른 일을 함 → 1초 뒤 6개가 함께 끝남</pre></details>
-</section>
-
-<script src="/webflux.js"></script>
 </body>
 </html>

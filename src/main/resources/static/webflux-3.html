@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WebFlux · 3단계</title>
+<title>WebFlux</title>
 <link rel="stylesheet" href="/common.css">
 <script src="/nav.js"></script>
 <script src="/tooltip.js"></script>
@@ -14,56 +14,47 @@
 </head>
 <body data-page="webflux" data-step="3">
 <nav class="menu" id="menu"></nav>
-<h1>3단계. 블로킹 코드 다루기 <small>이벤트 루프를 멈추지 않게 하는 방법</small></h1>
+<h1><small>나중에 도착할 결과를 담는 타입</small></h1>
 
-<h2>1. 반드시 지켜야 하는 조건</h2>
-<ul><li>이벤트 루프 안에서 블로킹 코드를 실행하면 안 된다.</li><li>이유: 스레드가 몇 개뿐이라, 하나만 멈춰도 여러 요청이 함께 멈춘다.<ul><li>MVC에서 스레드 하나가 멈추면 요청 1개만 늦어진다.</li><li>WebFlux에서 이벤트 루프 하나가 멈추면 그 루프가 맡은 연결이 전부 늦어진다.</li></ul></li><li>WebFlux를 쓴다고 코드가 자동으로 논블로킹이 되지는 않는다.<ul><li>기본 설정에서는 WebFlux 컨트롤러에서 JDBC를 호출하면 이벤트 루프가 멈춘다.</li></ul></li><li>1단계의 <a href="/#exp1">실험 1</a>에서 블로킹 요청 6개가 3초 걸린 이유가 이것이다.</li></ul>
-<table>
-  <tr><th>하려는 일</th><th>이벤트 루프를 멈추는 코드</th><th>멈추지 않는 코드</th></tr>
-  <tr><th>1초 기다리기</th><td><code>Thread.sleep(1000)</code></td><td><code>Mono.delay(Duration.ofSeconds(1))</code></td></tr>
-  <tr><th>DB 조회</th><td>JDBC, JPA</td><td>R2DBC</td></tr>
-  <tr><th>외부 API 호출</th><td><code>RestTemplate</code></td><td><code>WebClient</code></td></tr>
-</table>
+<h2>1. Mono와 Flux</h2>
+    <h3>무엇</h3><ul><li>나중에 도착할 결과를 담는 타입이다.</li><li><code>Mono</code>는 결과가 최대 1개, <code>Flux</code>는 여러 개다.</li></ul>
+    <h3>이유</h3><ul><li>스레드가 기다리지 않으므로 컨트롤러는 결과를 바로 반환할 수 없다.</li><li>대신 "결과가 오면 이렇게 처리하라"는 내용을 반환한다.</li></ul>
+    <h3>기존과 차이</h3><ul><li>MVC: <code>User find(id)</code>는 결과가 나온 뒤 반환한다.</li><li>WebFlux: <code>Mono&lt;User&gt; find(id)</code>는 결과가 나오기 전에 반환한다.</li></ul><details class="help"><summary>예시</summary><ul><li>회원 한 명 조회: <code>Mono&lt;User&gt;</code></li><li>주문 목록 조회: <code>Flux&lt;Order&gt;</code></li></ul></details><details class="help"><summary>목록: Flux&lt;User&gt;와 Mono&lt;List&lt;User&gt;&gt;의 차이</summary><ul><li><code>Flux&lt;User&gt;</code>: User가 준비되는 대로 하나씩 나온다.<ul><li>보통의 목록 조회에 쓴다.</li></ul></li><li><code>Mono&lt;List&lt;User&gt;&gt;</code>: 모두 모일 때까지 기다렸다가 List 하나가 나온다.<ul><li>전체 건수처럼 목록 전체가 있어야 계산할 수 있을 때 쓴다.</li><li><code>flux.collectList()</code>로 만든다.</li></ul></li><li>JSON으로 응답하면 최종 내용은 둘 다 같은 배열이다.<ul><li>0.5초마다 1건씩 4건을 만들어 측정했다.</li><li><code>Flux</code>: 0.5초부터 0.5초마다 1건씩 나갔다.</li><li><code>Mono&lt;List&gt;</code>: 2초에 4건이 한꺼번에 나갔다.</li></ul></li><li>브라우저의 <code>response.json()</code>은 배열이 끝날 때까지 기다린다.<ul><li>도착하는 대로 화면에 표시하려면 SSE처럼 나눠 읽을 수 있는 형식으로 보낸다 (실험 3).</li></ul></li></ul></details>
 
-<section id="exp5">
-  <h2>실험 5. Mono는 어느 스레드에서 실행되나</h2>
-  <ul><li>스레드를 바꾸는 연산자가 없으면 요청을 받은 이벤트 루프가 끝까지 실행한다.</li><li>그래서 요청을 받은 스레드(<code>receivedBy</code>)와 결과를 만든 스레드(<code>finishedBy</code>)가 같다.</li><li><code>Mono.delay</code>처럼 타이머를 쓰는 연산자는 <code>parallel-N</code> 스레드에서 이어진다 (실험 1).</li></ul>
-  <button onclick="runMono(this)">실행</button>
-  <div id="out-mono"></div>
-  <details class="help"><summary>예시: 스레드가 바뀌는 경우</summary>
-    <pre class="code">source                      // boundedElastic에서 실행
-  .subscribeOn(Schedulers.boundedElastic())
-  .map(a)                   // boundedElastic
-  .publishOn(Schedulers.parallel())
-  .map(b)                   // parallel</pre>
-    <ul><li><code>subscribeOn</code>은 맨 처음 데이터를 만드는 코드의 스레드를 바꾼다.</li><li><code>publishOn</code>은 그 줄 아래에 있는 코드의 스레드를 바꾼다.</li></ul></details>
+<section id="exp2">
+  <h2>실험 2. Mono는 구독해야 실행된다</h2>
+  <ul><li><code>Mono</code>를 만드는 것은 실행할 내용을 적어 두는 것뿐이다. 아직 실행되지 않는다.</li><li><code>subscribe()</code>를 호출해야 실행된다. 이것을 구독이라고 한다.</li><li><code>fromSupplier</code>로 만든 Mono는 구독할 때마다 처음부터 다시 실행된다.</li></ul>
+  <pre class="code">Mono&lt;Integer&gt; mono = Mono.fromSupplier(count::incrementAndGet);
+Mono&lt;Integer&gt; twice = mono.then(mono);   // 아직 실행 안 됨. 실행하면 mono를 두 번 구독함
+String before = "조립만 하고 구독 전 실행 횟수: " + count.get();
+return twice
+    .map(n -> before + "\n두 번 구독 후 실행 횟수: " + count.get());</pre>
+  <div class="dias"><figure class="dia" data-dia="subscribe"></figure></div>
+  <button onclick="runText(this, 'lazy', 'out-lazy')">실행</button>
+  <pre id="out-lazy"></pre>
+  <h3>분석</h3><ul><li>컨트롤러가 <code>Mono</code>를 반환하면 WebFlux가 대신 구독해 준다.</li><li>만들기만 하고 반환하지 않은 <code>Mono</code>는 아무도 구독하지 않아 실행되지 않는다.</li></ul>
+  <details class="help"><summary>예시: 저장이 안 되는 버그</summary>
+    <pre class="code">// 잘못된 코드: 감사 기록 Mono를 만들기만 하고 버려서 저장되지 않는다
+Mono&lt;Order&gt; create(Order o) {
+    auditRepository.save(new Audit(o));
+    return orderRepository.save(o);
+}
+
+// 고친 코드: flatMap으로 이어서 주문 저장 뒤에 감사 기록도 저장된다
+Mono&lt;Order&gt; create(Order o) {
+    return orderRepository.save(o)
+        .flatMap(saved -&gt; auditRepository.save(new Audit(saved)).thenReturn(saved));
+}</pre></details>
 </section>
 
-<section id="exp6">
-  <h2>실험 6. 블로킹 코드를 꼭 써야 할 때 (boundedElastic)</h2>
-  <ul><li>JDBC만 지원하는 DB처럼 블로킹 코드를 피할 수 없는 경우가 있다.</li><li>이때는 <code>subscribeOn(Schedulers.boundedElastic())</code>으로 그 코드를 다른 스레드에서 실행한다.</li><li>이유: 멈추더라도 이벤트 루프가 아닌 스레드가 멈추게 하기 위해서다.</li></ul>
-  <pre class="code">// 실험 1과 같은 코드
-Mono.fromCallable(() -&gt; { Thread.sleep(1000); return new Result(received, threadName()); })
-    // 실행하는 스레드만 바뀜
-    .subscribeOn(Schedulers.boundedElastic())</pre>
-  <ul><li>요청 현황판을 보는 방법은 1단계의 <a href="/#network-guide">실험 보는 방법</a>에 있다.</li></ul>
-  <div class="dias"><figure class="dia" data-dia="offload"></figure><figure class="dia" data-dia="choose"></figure></div>
-  <button onclick="runMany(this, 'offload', 'out-offload')">블로킹 6개 (boundedElastic)</button>
-  <button class="sub" onclick="clearOut('out-offload')">지우기</button>
-  <div class="board-slot"></div>
-  <div id="out-offload"></div>
-  <h3>분석</h3>
-  <ul><li>블로킹 코드인데도 약 1초에 모두 끝난다.<ul><li>이벤트 루프는 작업을 넘기고 다음 요청을 받는다.</li><li><code>boundedElastic-N</code> 스레드 6개가 각자 1초씩 멈춰 있다.</li></ul></li><li>요청마다 스레드가 하나씩 필요한 점은 기존 MVC와 같다.<ul><li>boundedElastic 스레드는 기본적으로 CPU 코어 수 × 10개까지만 만들어진다.</li><li>그보다 많은 요청은 줄을 서서 기다린다. 줄도 스레드마다 10만 개까지이고, 넘치면 오류가 난다.</li></ul></li><li>가능하면 R2DBC처럼 스레드를 멈추지 않는 드라이버로 바꾸는 것이 낫다.</li><li>이벤트 루프에서 블로킹 코드가 실행되는지는 BlockHound로 찾아낼 수 있다 (<a href="/webflux-5.html">5단계</a>).</li></ul>
-  <details class="help"><summary>예시: JDBC에 적용</summary>
-    <pre class="code">// 잘못된 코드: DB 조회를 이벤트 루프가 실행해서 멈춘다
-Mono&lt;User&gt; find(long id) { return Mono.just(userRepository.findById(id).orElseThrow()); }
-
-// 고친 코드: DB 조회를 boundedElastic 스레드가 실행한다
-Mono&lt;User&gt; find(long id) {
-    return Mono.fromCallable(() -&gt; userRepository.findById(id).orElseThrow())
-               .subscribeOn(Schedulers.boundedElastic());
-}</pre>
-    <ul><li>첫 번째 코드는 <code>subscribeOn</code>을 붙여도 고쳐지지 않는다.<ul><li><code>Mono.just(...)</code>는 괄호 안의 DB 조회를 먼저 끝낸 뒤 Mono를 만든다.</li><li>그 조회는 메서드를 호출한 스레드, 즉 이벤트 루프가 실행한다.</li></ul></li></ul></details>
+<section id="exp3">
+  <h2>실험 3. Flux로 결과를 하나씩 보내기 (SSE)</h2>
+  <ul><li>결과를 모두 모으지 않고, 하나 만들어질 때마다 브라우저로 보낸다.</li><li>서버가 0.5초마다 1건씩 모두 5건을 보낸다.</li><li>다음 결과를 기다리는 0.5초 동안 스레드는 다른 일을 한다.</li></ul>
+  <button onclick="runFlux(this)">실행</button>
+  <div id="out-flux"></div>
+  <h3>네트워크 바에서 확인할 것</h3>
+  <ul><li>요청은 1개다. 응답 하나를 끊지 않고 5건을 이어서 보내기 때문이다.</li><li>"서버 응답 대기"는 약 0.5초, "받기"는 약 2초다.</li><li>"상태"는 -로 나온다. 5건을 다 받은 뒤 화면이 연결을 직접 닫아서, 브라우저가 상태 코드를 알려 주지 않는다.</li><li>F12의 Network에서 <code>flux</code> 요청을 누르고 EventStream을 열면 0.5초마다 한 줄씩 늘어난다.</li></ul>
+  <details class="help"><summary>예시: 언제 쓰나</summary><ul><li>진행률 알림</li><li>로그 스트리밍</li><li>시세 갱신</li><li>이 화면의 요청 현황판</li></ul></details>
 </section>
 
 <script src="/webflux.js"></script>

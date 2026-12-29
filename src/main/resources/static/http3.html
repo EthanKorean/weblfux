@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WebFlux · HTTP/3</title>
+<title>WebFlux</title>
 <link rel="stylesheet" href="/common.css">
 <script src="/nav.js"></script>
 <script src="/tooltip.js"></script>
@@ -33,7 +33,7 @@
 </head>
 <body data-page="http3" data-step="1">
 <nav class="menu" id="menu"></nav>
-<h1>1단계. 왜 필요할까 <small>TCP 대신 QUIC으로 데이터를 보내는 HTTP</small></h1>
+<h1><small>TCP 대신 QUIC으로 데이터를 보내는 HTTP</small></h1>
 
 <h2>1. 어떤 문제를 해결하나</h2>
 <ul><li>HTTP/2는 연결 하나에 여러 요청을 섞어 보낸다.</li><li>그런데 그 아래의 TCP는 데이터가 여러 요청으로 나뉜다는 것을 모른다.<ul><li>TCP는 보낸 순서대로만 데이터를 넘겨준다.</li></ul></li><li>패킷 하나가 사라지면, 다시 받을 때까지 <b>관계없는 다른 요청까지 모두 기다린다</b>.</li></ul>

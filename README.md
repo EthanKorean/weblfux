@@ -28,17 +28,19 @@ Spring WebFlux를 직접 돌려 보며 익히는 **스터디용** 프로젝트. 
 ## 실험
 | 화면 | 단계 | # | 주제 | 확인할 것 |
 |---|---|---|---|---|
-| ① WebFlux | 1 왜 필요할까 | 1 | 이벤트 루프를 멈추지 않을 때와 멈출 때 | 요청 6개: 논블로킹 1초, 블로킹 3~4초 |
-| | 2 코드 작성 | 2 | Mono는 구독해야 실행된다 | 구독 전 0번, 두 번 구독하면 2번 실행 |
-| | | 3 | 주요 연산자 | map, filter, flatMap, zip, onErrorResume |
-| | | 4 | Flux로 결과를 하나씩 보내기 | 0.5초마다 1건씩 도착 (SSE) |
-| | 3 블로킹 코드 다루기 | 5 | Mono는 어느 스레드에서 실행되나 | 요청을 받은 이벤트 루프가 끝까지 실행 |
+| ① WebFlux | 1 왜 필요할까 | - | 문제와 해결 방법, 실험 보는 방법 | |
+| | 2 이벤트 루프 | 1 | 이벤트 루프를 멈추지 않을 때와 멈출 때 | 요청 6개: 논블로킹 1초, 블로킹 3~4초 |
+| | 3 Mono와 Flux | 2 | Mono는 구독해야 실행된다 | 구독 전 0번, 두 번 구독하면 2번 실행 |
+| | | 3 | Flux로 결과를 하나씩 보내기 | 0.5초마다 1건씩 도착 (SSE) |
+| | 4 연산자 | 4 | 주요 연산자 | map, filter, flatMap, zip, onErrorResume |
+| | 5 계층별 코드 비교 | - | Spring MVC와 WebFlux 코드 | |
+| | 6 블로킹 코드 다루기 | 5 | Mono는 어느 스레드에서 실행되나 | 스레드를 바꾸는 연산자가 없으면 이벤트 루프가 끝까지 실행 |
 | | | 6 | 블로킹 코드를 꼭 써야 할 때 | boundedElastic 스레드가 대신 멈춰서 1초 |
-| | 4 언제 사용될까 | - | Spring MVC, Node.js, HTTP 버전 | |
-| | 5 심화 | 7 | API를 6번 호출할 때 동시에 몇 개씩 보내나 | concatMap 6초, flatMap 1초, flatMap(…, 2) 3초 |
-| | | 8 | 처리하는 속도보다 데이터가 빨리 나오면 | 정하지 않으면 오류, Drop·Latest는 건너뜀 |
-| | | 9 | 외부 API가 실패하거나 응답하지 않으면 | timeout, retryWhen, onErrorResume |
-| | | 10 | 스레드가 바뀐 뒤에도 값을 읽을 수 있나 | ThreadLocal은 비고 Context는 남음 |
+| | 7 언제 사용될까 | - | Spring MVC, Node.js, HTTP 버전 | |
+| | 8 심화: 동시에 실행할 개수 | 7 | API를 6번 호출할 때 동시에 몇 개씩 보내나 | concatMap 6초, flatMap 1초, flatMap(…, 2) 3초 |
+| | 9 심화: 백프레셔 | 8 | 처리하는 속도보다 데이터가 빨리 나오면 | 정하지 않으면 오류, Drop·Latest는 건너뜀 |
+| | 10 심화: 시간 제한과 재시도 | 9 | 외부 API가 실패하거나 응답하지 않으면 | timeout, retryWhen, onErrorResume |
+| | 11 심화: 요청 정보 전달과 테스트 | 10 | 스레드가 바뀐 뒤에도 값을 읽을 수 있나 | ThreadLocal은 비고 Context는 남음 |
 | ② HTTP/2 | 1 왜 필요할까 | 1 | 요청 12개를 동시에 보내면 | HTTP/1.1: 연결 6개, 2초 / HTTP/2: 연결 1개, 1초 |
 | | 2 연결 맺기 | 2 | 어떤 HTTP 버전으로 연결됐나 | 컨트롤러는 같고, 연결을 맺을 때 버전이 정해짐 |
 | | 3 WebFlux에서 쓸 때 | 3 | HTTP/2에서 이벤트 루프가 멈추면 | HTTP/1.1: 3~4초 / HTTP/2: 6초 |
@@ -78,21 +80,21 @@ Spring WebFlux를 직접 돌려 보며 익히는 **스터디용** 프로젝트. 
 
 ## 구성
 - `lab` 패키지: 실험 API
-  - `LabController`: ① 1~4단계 실험 (`/api/*`)
-  - `AdvancedController`: ① 5단계(심화) 실험 (`/api/advanced/*`)
+  - `LabController`: ① 실험 1~6 (`/api/*`)
+  - `AdvancedController`: ① 실험 7~10, 심화 (`/api/advanced/*`)
   - `ProtocolController`: ② ③ 실험 (`/api/proto/*`), HTTP/3 자기 호출 클라이언트
 - `monitor` 패키지: 요청 현황판
   - `MonitorHub`, `MonitorFilter`: 요청 단계를 현황판으로 방송
   - `SeenByServerFilter`: 서버가 본 연결 번호와 요청 헤더를 응답 헤더로 돌려줌 (네트워크 바용)
 - `server` 패키지: 추가 서버
   - `ProtocolServers`: HTTP/2·HTTP/1.1+TLS·HTTP/3 서버와 현황판 방송 서버를 추가로 띄움, 인증서 자동 생성·점검
-- `static/index.html`·`webflux-2~5.html`, `http2*.html`, `http3*.html`: 단계별 화면 / `webflux.js`, `http2.js`, `http3.js`: 실험 버튼 / `factory.js`: 요청 현황판 / `network.js`: 네트워크 바 / `tooltip.js`: 시간 막대 툴팁 / `code.js`: 예제 코드 색칠 / `diagram.js`: 시퀀스 다이어그램·플로우차트 / `nav.js`: 메뉴와 목차 / `common.css`: 다크 테마
+- `static/index.html`·`webflux-2~11.html`, `http2*.html`, `http3*.html`: 단계별 화면 / `webflux.js`, `http2.js`, `http3.js`: 실험 버튼 / `factory.js`: 요청 현황판 / `network.js`: 네트워크 바 / `tooltip.js`: 시간 막대 툴팁 / `code.js`: 예제 코드 색칠 / `diagram.js`: 시퀀스 다이어그램·플로우차트 / `nav.js`: 메뉴와 목차 / `common.css`: 다크 테마
 - `docs/학습가이드.md`: 개념 설명
 - `docs/결정기록.md`: 결정 이유와 기각한 대안
 - 테스트 (`./gradlew test`)
   - `ExerciseTest`: StepVerifier 예제 (빠름, 서버 없음)
   - `ThreadIntegrationTest`: 실제 서버로 스레드 확인
-  - `AdvancedIntegrationTest`: ① 5단계(심화) 실험 확인
+  - `AdvancedIntegrationTest`: ① 실험 7~10(심화) 확인
   - `ProtocolIntegrationTest`: 인증서 자동 생성, HTTP/2 연결 1개·블로킹 몰림, HTTP/3 응답, 현황판 방송 순서 (openssl 없으면 건너뜀)
 
 ## 필요

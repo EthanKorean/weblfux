@@ -23,7 +23,7 @@ import reactor.core.publisher.Mono;
 import reactor.util.retry.Retry;
 import study.webflux.monitor.MonitorHub;
 
-/** WebFlux 5단계(심화) 실험 API. webflux.js가 부른다. */
+/** WebFlux 심화(8~11단계) 실험 API. webflux.js가 부른다. */
 @RestController
 @RequestMapping("/api/advanced")
 public class AdvancedController {

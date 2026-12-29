@@ -30,7 +30,7 @@ public class LabController {
     /**
      * receivedBy: 요청을 받은 스레드(핸들러 호출 시점), finishedBy: 결과를 만든 스레드(실행 시점).
      * 화면 실험 1의 이론값(블로킹 3초·논블로킹 1초)은 이벤트 루프 2개 · 요청 6개 · 1초 작업({@link #slowCall}) 기준이므로,
-     * 이 값들을 바꾸면 index.html의 숫자도 함께 고친다.
+     * 이 값들을 바꾸면 webflux-2.html의 숫자도 함께 고친다.
      */
     public record Result(String receivedBy, String finishedBy) {}
 
@@ -41,7 +41,7 @@ public class LabController {
         return Mono.fromSupplier(() -> new Result(received, threadName()));
     }
 
-    // 실험 4. Flux: 결과가 0개 이상. 0.5초마다 하나씩 흘려보냄
+    // 실험 3. Flux: 결과가 0개 이상. 0.5초마다 하나씩 흘려보냄
     @GetMapping(value = "/flux", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<ServerSentEvent<String>> flux() {
         return Flux.interval(Duration.ofMillis(500))
@@ -92,7 +92,7 @@ public class LabController {
         return slowCall(received, exchange).subscribeOn(Schedulers.boundedElastic());
     }
 
-    // 실험 3. 연산자
+    // 실험 4. 연산자
     @GetMapping("/op/{name}")
     public Mono<String> operator(@PathVariable("name") String name) {
         return switch (name) {

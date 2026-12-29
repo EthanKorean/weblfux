@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebFlux</title>
+<link rel="stylesheet" href="/common.css">
+<script src="/nav.js"></script>
+<script src="/tooltip.js"></script>
+<script src="/factory.js"></script>
+<script src="/network.js"></script>
+<script src="/diagram.js"></script>
+<script src="/code.js"></script>
+</head>
+<body data-page="webflux" data-step="11">
+<nav class="menu" id="menu"></nav>
+<h1><small>ThreadLocal 대신 Context, StepVerifier, BlockHound</small></h1>
+
+<h2>1. 요청 정보를 끝까지 전달하기</h2>
+<ul><li>MVC에서는 로그인한 사용자나 추적 번호를 <code>ThreadLocal</code>에 넣어 두고 어디서나 꺼내 쓴다.<ul><li>요청 하나를 스레드 하나가 끝까지 맡기 때문에 가능하다.</li></ul></li><li>WebFlux에서는 중간에 스레드가 바뀔 수 있어 <code>ThreadLocal</code>에 넣은 값이 사라진다.<ul><li>스레드 하나가 여러 요청을 처리하므로, 다른 요청의 값이 보일 수도 있다.</li></ul></li><li>대신 Reactor의 <code>Context</code>를 쓴다. 스레드가 아니라 구독에 값을 붙인다.</li></ul><pre class="code">Mono.deferContextual(ctx -&gt; findOrders(ctx.get("userId")))
+    .contextWrite(ctx -&gt; ctx.put("userId", "kim"))   // 이 줄보다 위에 있는 코드에서 꺼낼 수 있다</pre><ul><li>Spring Security는 WebFlux에서 로그인 정보를 이 방식으로 전달한다.<ul><li><code>ReactiveSecurityContextHolder.getContext()</code>로 꺼낸다.</li></ul></li></ul>
+
+<section id="exp10">
+  <h2>실험 10. 스레드가 바뀐 뒤에도 값을 읽을 수 있나</h2>
+  <ul><li>같은 값 <code>kim</code>을 <code>ThreadLocal</code>과 <code>Context</code>에 넣는다.</li><li>타이머로 잠깐 기다려 스레드가 바뀐 뒤에 두 값을 읽는다.</li></ul>
+  <button onclick="carry(this)">실행</button>
+  <div id="out-context"></div>
+  <h3>분석</h3>
+  <ul><li>값을 넣은 스레드는 이벤트 루프, 읽은 스레드는 타이머 스레드(<code>parallel-N</code>)다.</li><li><code>ThreadLocal</code>: 스레드마다 값을 따로 보관하므로, 다른 스레드에서는 보이지 않는다.</li><li><code>Context</code>: 구독에 붙어 있으므로 스레드가 바뀌어도 읽을 수 있다.</li></ul>
+</section>
+
+<h2>2. 테스트와 블로킹 찾기</h2>
+<h3>StepVerifier: 결과를 순서대로 확인</h3>
+<pre class="code">StepVerifier.create(Flux.just(1, 2, 3).map(n -&gt; n * 10))
+    .expectNext(10, 20, 30)
+    .verifyComplete();</pre><ul><li><code>StepVerifier.withVirtualTime</code>을 쓰면 1시간 기다리는 코드도 바로 테스트할 수 있다.</li><li>이 프로젝트의 <code>ExerciseTest</code>에 예제가 있다.</li></ul>
+<h3>BlockHound: 이벤트 루프를 멈추는 코드 찾기</h3>
+<ul><li>이벤트 루프에서 블로킹 코드가 실행되면 오류를 내는 라이브러리다.</li><li>테스트할 때 켜 두면 실수로 넣은 JDBC 호출이나 <code>Thread.sleep</code>을 찾을 수 있다.</li><li>JDK 13 이상에서는 JVM 옵션 <code>-XX:+AllowRedefinitionToAddDeleteMethods</code>가 있어야 동작한다.</li></ul>
+
+<script src="/webflux.js"></script>
+</body>
+</html>

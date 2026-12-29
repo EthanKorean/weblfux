@@ -1,4 +1,4 @@
-// WebFlux 1~5단계 페이지의 실험 버튼. 본문 끝에서 불러온다
+// WebFlux 단계별 페이지의 실험 버튼. 본문 끝에서 불러온다
 // 컨트롤러의 값과 같아야 함: flux().take(5), 동시 요청 6개
 const FLUX_COUNT = 5;
 
@@ -68,7 +68,7 @@ function runFlux(btn) {
 // 6개를 동시에 보내고 현황판에 그림
 const runMany = (btn, path, outId) => Factory.run(btn, { out: outId, title: `/api/${path} × 6`, url: `/api/${path}`, count: 6 });
 
-// ── 5단계 심화 ─────────────────────────────────────────────
+// ── 심화 (8~11단계) ─────────────────────────────────────────────
 
 /** 실험 7: 서버가 API를 6번 호출한다. 호출은 서버가 하므로 현황판에서 본다 */
 const fanOut = (btn, operator, label) => Factory.run(btn, {

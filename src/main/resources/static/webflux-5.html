@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WebFlux · 5단계</title>
+<title>WebFlux</title>
 <link rel="stylesheet" href="/common.css">
 <script src="/nav.js"></script>
 <script src="/tooltip.js"></script>
@@ -14,113 +14,146 @@
 </head>
 <body data-page="webflux" data-step="5">
 <nav class="menu" id="menu"></nav>
-<h1>5단계. 심화 <small>실제 서비스에 쓸 때 필요한 것</small></h1>
+<h1><small>컨트롤러부터 DB까지 Spring MVC와 나란히 보기</small></h1>
 
-<h2>1. 동시에 실행할 개수 정하기</h2>
-<ul><li>목록의 항목마다 외부 API를 호출할 때, 한 번에 몇 개를 호출할지 정해야 한다.</li><li>제한하지 않으면 상대 서버에 요청이 한꺼번에 몰린다.<ul><li><code>flatMap</code>은 따로 정하지 않으면 한 번에 256개까지 실행한다.</li></ul></li></ul><pre class="code">// 한 번에 2개씩만 호출한다
-Flux.fromIterable(orderIds)
-    .flatMap(id -&gt; deliveryClient.status(id), 2)</pre>
+<ul><li>같은 기능을 Spring MVC와 WebFlux로 각각 작성한 코드다.</li><li>기능: 회원의 주문 목록을 DB에서 조회하고, 주문마다 배송 상태를 외부 API로 조회해 합친다.</li></ul>
+<h2>1. 패키지 구조</h2>
+<table class="tree">
+  <tr><th>모듈 → 계층 → 클래스</th><th>기존: Spring MVC</th><th>WebFlux</th></tr>
+  <tr><td><span class="dir" style="--d:0">com.example.shop</span></td><td></td><td></td></tr>
+  <tr><td><span class="dir" style="--d:1">order</span></td><td colspan="2">주문 모듈</td></tr>
+  <tr><td><span class="dir" style="--d:2">controller</span></td><td></td><td></td></tr>
+  <tr><td><span class="cls" style="--d:3">OrderController</span></td><td><code>List</code> 반환</td><td><code>Flux</code> 반환</td></tr>
+  <tr><td><span class="dir" style="--d:2">service</span></td><td></td><td></td></tr>
+  <tr><td><span class="cls" style="--d:3">OrderService</span></td><td><code>List</code> 반환</td><td><code>Flux</code> 반환</td></tr>
+  <tr><td><span class="dir" style="--d:2">repository</span></td><td></td><td></td></tr>
+  <tr><td><span class="cls" style="--d:3">OrderRepository</span></td><td><code>JpaRepository</code></td><td><code>ReactiveCrudRepository</code></td></tr>
+  <tr><td><span class="dir" style="--d:2">domain</span></td><td></td><td></td></tr>
+  <tr><td><span class="cls" style="--d:3">Order</span></td><td><code>@Entity</code> (JPA)</td><td><code>@Table</code> (Spring Data)</td></tr>
+  <tr><td><span class="dir" style="--d:2">dto</span></td><td></td><td></td></tr>
+  <tr><td><span class="cls" style="--d:3">OrderView</span></td><td colspan="2">같음</td></tr>
+  <tr><td><span class="dir" style="--d:1">delivery</span></td><td colspan="2">배송 모듈</td></tr>
+  <tr><td><span class="dir" style="--d:2">client</span></td><td></td><td></td></tr>
+  <tr><td><span class="cls" style="--d:3">DeliveryClient</span></td><td><code>RestTemplate</code></td><td><code>WebClient</code></td></tr>
+  <tr><td><span class="dir" style="--d:1">common</span></td><td colspan="2">공통</td></tr>
+  <tr><td><span class="dir" style="--d:2">config</span></td><td></td><td></td></tr>
+  <tr><td><span class="cls" style="--d:3">HttpClientConfig</span></td><td><code>RestTemplate</code> 등록</td><td><code>WebClient</code> 등록</td></tr>
+  <tr><td><span class="dir" style="--d:2">filter</span></td><td></td><td></td></tr>
+  <tr><td><span class="cls" style="--d:3">LoggingFilter</span></td><td><code>OncePerRequestFilter</code></td><td><code>WebFilter</code></td></tr>
+</table>
+<ul><li>패키지를 나누는 방법은 같다. WebFlux라고 새로 만들어야 하는 패키지는 없다.</li><li>달라지는 것은 각 클래스가 사용하는 라이브러리다.</li></ul>
 <table>
-  <tr><th>연산자</th><th>동시에 실행하는 개수</th><th>결과가 나오는 순서</th></tr>
-  <tr><th><code>concatMap</code></th><td>1개</td><td>보낸 순서 그대로</td></tr>
-  <tr><th><code>flatMap</code></th><td>최대 256개</td><td>먼저 끝난 것부터</td></tr>
-  <tr><th><code>flatMap(…, 2)</code></th><td>2개</td><td>먼저 끝난 것부터</td></tr>
-  <tr><th><code>flatMapSequential(…, 2)</code></th><td>최대 2개. 맨 앞이 끝나야 다음을 보낸다</td><td>보낸 순서 그대로</td></tr>
+  <tr><th></th><th>기존: Spring MVC</th><th>WebFlux</th></tr>
+  <tr><th>웹 서버</th><td>Tomcat</td><td>Netty</td></tr>
+  <tr><th>엔티티 어노테이션</th><td><code>jakarta.persistence.Entity</code></td><td><code>org.springframework.data.relational.core.mapping.Table</code></td></tr>
+  <tr><th>요청 정보를 담은 객체</th><td><code>HttpServletRequest</code></td><td><code>ServerWebExchange</code></td></tr>
+  <tr><th>보안 설정 (Spring Security)</th><td><code>SecurityFilterChain</code></td><td><code>SecurityWebFilterChain</code></td></tr>
 </table>
-
-<h2>2. 백프레셔</h2>
-<h3>무엇</h3>
-<ul><li>데이터를 받는 쪽이 "지금 몇 개까지 받을 수 있다"고 보내는 쪽에 알리는 기능이다.</li><li>보내는 쪽은 그 개수만큼만 보낸다.</li></ul>
-<h3>이유</h3>
-<ul><li>보내는 쪽이 더 빠르면 처리하지 못한 데이터가 메모리에 계속 쌓인다.</li><li>DB에서 100만 건을 읽을 때, 처리한 만큼만 더 읽으면 메모리에 쌓이지 않는다.<ul><li>PostgreSQL에서 DB가 나눠 보내게 하려면 드라이버의 <code>fetchSize</code>도 정해야 한다. 기본값 0은 제한 없음이다.</li><li><code>collectList()</code>로 모으면 다시 모두 메모리에 올라간다.</li></ul></li></ul>
-<h3>기존과 차이</h3>
-<ul><li>MVC: 보통 <code>List</code>로 100만 건을 모두 메모리에 올린 뒤 처리한다.</li><li>WebFlux: <code>Flux</code>로 조금씩 받아 처리한다. 얼마나 받을지는 WebFlux와 연산자가 알아서 요청한다.</li></ul><details class="help"><summary>예시: 받을 개수를 직접 정하기</summary><pre class="code">// 처음에 10개를 요청하고, 8개를 처리할 때마다 8개를 더 요청한다
-orderRepository.findAll()
-    .limitRate(10)</pre></details>
-<h3>속도를 늦출 수 없는 데이터</h3>
-<ul><li>시계, 센서, 시세처럼 정해진 시각에 나오는 데이터는 천천히 보내 달라고 할 수 없다.</li><li>받는 쪽이 느리면 오류가 나므로, 넘친 데이터를 어떻게 할지 정해야 한다.</li></ul><table>
-  <tr><th>연산자</th><th>넘친 데이터</th></tr>
-  <tr><th><code>onBackpressureDrop</code></th><td>버린다</td></tr>
-  <tr><th><code>onBackpressureLatest</code></th><td>가장 최근 것 하나만 남긴다</td></tr>
-  <tr><th><code>onBackpressureBuffer(1000)</code></th><td>1000개까지 쌓아 두고, 더 넘치면 오류를 낸다. 이어지는 연산자에 따라 쌓인 것을 다 처리한 뒤에 오류가 나오기도 한다</td></tr>
+<h2>2. build.gradle</h2>
+<table>
+  <tr><th></th><th>기존: Spring MVC</th><th>WebFlux</th></tr>
+  <tr><th>웹</th><td><code>spring-boot-starter-web</code></td><td><code>spring-boot-starter-webflux</code></td></tr>
+  <tr><th>DB</th><td><code>spring-boot-starter-data-jpa</code></td><td><code>spring-boot-starter-data-r2dbc</code></td></tr>
+  <tr><th>DB 드라이버 (PostgreSQL)</th><td><code>org.postgresql:postgresql</code></td><td><code>org.postgresql:r2dbc-postgresql</code></td></tr>
 </table>
+<ul><li><code>starter-web</code>과 <code>starter-webflux</code>를 함께 넣으면 Spring MVC로 실행된다.<ul><li>WebFlux로 실행하려면 보통 <code>starter-web</code>을 뺀다.</li><li>둘 다 필요하면 <code>spring.main.web-application-type=reactive</code>로 정한다. 이때 웹 서버는 Netty가 아니라 Tomcat이 된다.</li></ul></li></ul>
+<h2>3. Controller</h2>
+<div class="compare">
+<div><h4>기존: Spring MVC</h4><pre class="code">@GetMapping("/users/{id}/orders")
+List&lt;OrderView&gt; orders(@PathVariable long id) {
+    return orderService.findOrders(id);
+}</pre></div>
+<div><h4>WebFlux</h4><pre class="code">@GetMapping("/users/{id}/orders")
+Flux&lt;OrderView&gt; orders(@PathVariable long id) {
+    return orderService.findOrders(id);
+}</pre></div>
+</div>
+<ul><li>바뀌는 것: 반환 타입</li><li>그대로인 것: <code>@GetMapping</code>, <code>@PathVariable</code> 같은 어노테이션</li></ul>
+<details class="help"><summary>참고: 다른 예제에서 Router와 Handler가 보이는 이유</summary>
+<ul><li>이 페이지는 <code>@RestController</code>만 쓴다. Spring MVC에서 쓰던 방식 그대로다.</li><li>WebFlux에는 주소를 등록하는 방법이 하나 더 있다. 어노테이션 대신 코드로 등록하는 <code>RouterFunction</code>이다.<ul><li>Router: 주소와 메서드를 연결한다. <code>@GetMapping</code>이 하던 일이다.</li><li>Handler: 요청을 받아 응답을 만든다. 컨트롤러 메서드가 하던 일이다.</li></ul></li></ul>
+<div class="compare">
+<div><h4>이 페이지의 방식: 컨트롤러</h4><pre class="code">@RestController
+class OrderController {
 
-<h2>3. 시간 제한과 재시도</h2>
-<ul><li>외부 API가 응답하지 않아도 이벤트 루프는 멈추지 않는다.</li><li>하지만 끝나지 않은 요청이 계속 쌓이므로, 기다릴 시간을 정해야 한다.</li></ul><pre class="code">deliveryClient.status(orderId)
-    .timeout(Duration.ofSeconds(2))                          // 2초 안에 응답이 없으면 오류
-    .retryWhen(Retry.backoff(3, Duration.ofMillis(100)))     // 최대 3번 다시 시도. 간격을 점점 늘린다
-    .onErrorResume(e -&gt; Mono.just("조회 실패"))              // 그래도 안 되면 이 값을 쓴다</pre><ul><li>순서가 중요하다. <code>timeout</code>이 <code>retryWhen</code>보다 위에 있으면 시도마다 2초씩 기다린다.<ul><li>아래에 두면 재시도를 모두 합쳐 2초가 된다.</li></ul></li><li>재시도는 여러 번 실행해도 결과가 같은 요청에만 쓴다.<ul><li>조회는 괜찮다. 결제 요청을 재시도하면 두 번 결제될 수 있다.</li></ul></li></ul>
+    @GetMapping("/users/{id}/orders")
+    Flux&lt;OrderView&gt; orders(@PathVariable long id) {
+        return orderService.findOrders(id);
+    }
+}</pre></div>
+<div><h4>다른 방식: Router와 Handler</h4><pre class="code">@Bean
+RouterFunction&lt;ServerResponse&gt; routes(OrderHandler h) {
+    return route()
+            .GET("/users/{id}/orders", h::orders)
+            .build();
+}
 
-<h2>4. 요청 정보를 끝까지 전달하기</h2>
-<ul><li>MVC에서는 로그인한 사용자나 추적 번호를 <code>ThreadLocal</code>에 넣어 두고 어디서나 꺼내 쓴다.<ul><li>요청 하나를 스레드 하나가 끝까지 맡기 때문에 가능하다.</li></ul></li><li>WebFlux에서는 중간에 스레드가 바뀔 수 있어 <code>ThreadLocal</code>에 넣은 값이 사라진다.<ul><li>스레드 하나가 여러 요청을 처리하므로, 다른 요청의 값이 보일 수도 있다.</li></ul></li><li>대신 Reactor의 <code>Context</code>를 쓴다. 스레드가 아니라 구독에 값을 붙인다.</li></ul><pre class="code">Mono.deferContextual(ctx -&gt; findOrders(ctx.get("userId")))
-    .contextWrite(ctx -&gt; ctx.put("userId", "kim"))   // 이 줄보다 위에 있는 코드에서 꺼낼 수 있다</pre><ul><li>Spring Security는 WebFlux에서 로그인 정보를 이 방식으로 전달한다.<ul><li><code>ReactiveSecurityContextHolder.getContext()</code>로 꺼낸다.</li></ul></li></ul>
+// OrderHandler
+Mono&lt;ServerResponse&gt; orders(ServerRequest request) {
+    long id = Long.parseLong(request.pathVariable("id"));
+    Flux&lt;OrderView&gt; found = orderService.findOrders(id);
+    return ServerResponse.ok().body(found, OrderView.class);
+}</pre></div>
+</div>
+<ul><li>둘 중 하나를 골라 쓴다. 동작은 둘 다 논블로킹이고, Service와 Repository 코드도 같다.</li><li>Spring MVC에 익숙하면 컨트롤러를 쓰면 된다.</li></ul></details>
+<h2>4. Service</h2>
+<div class="compare">
+<div><h4>기존: Spring MVC</h4><pre class="code">List&lt;OrderView&gt; findOrders(long userId) {
+    List&lt;OrderView&gt; result = new ArrayList&lt;&gt;();
+    var orders = orderRepository.findByUserId(userId);
+    for (Order order : orders) {
+        String status = deliveryClient.status(order.getId());
+        result.add(new OrderView(order, status));
+    }
+    return result;
+}</pre></div>
+<div><h4>WebFlux</h4><pre class="code">Flux&lt;OrderView&gt; findOrders(long userId) {
+    return orderRepository.findByUserId(userId)
+        .concatMap(order -&gt; deliveryClient
+            .status(order.getId())
+            .map(status -&gt; new OrderView(order, status)));
+}</pre></div>
+</div>
+<ul><li>바뀌는 것: 코드 작성 방식. 네 계층 중 가장 많이 바뀐다.<ul><li>MVC: 결과를 변수에 받아 다음 줄에서 쓴다.</li><li>WebFlux: 결과가 오면 할 일을 <code>concatMap</code>, <code>map</code>으로 이어 붙인다.</li></ul></li><li><code>concatMap</code>은 <code>for</code> 문처럼 주문을 순서대로 하나씩 처리한다.<ul><li><code>flatMap</code>으로 바꾸면 여러 주문을 동시에 처리한다. 더 빠르지만 순서가 바뀔 수 있다.</li></ul></li></ul>
+<h2>5. Repository (DB)</h2>
+<div class="compare">
+<div><h4>기존: Spring MVC</h4><pre class="code">interface OrderRepository
+        extends JpaRepository&lt;Order, Long&gt; {
+    List&lt;Order&gt; findByUserId(long userId);
+}</pre></div>
+<div><h4>WebFlux</h4><pre class="code">interface OrderRepository
+        extends ReactiveCrudRepository&lt;Order, Long&gt; {
+    Flux&lt;Order&gt; findByUserId(long userId);
+}</pre></div>
+</div>
+<ul><li>바뀌는 것: DB 라이브러리와 반환 타입<ul><li>MVC: JPA. DB 응답이 올 때까지 스레드가 멈춘다.</li><li>WebFlux: Spring Data R2DBC. DB 응답을 기다리는 동안 스레드가 다른 요청을 처리한다.</li></ul></li><li>Repository 사용법은 거의 같지만, R2DBC에는 엔티티를 관리하는 기능이 없다.</li></ul>
+<table>
+  <tr><th></th><th>JPA</th><th>Spring Data R2DBC</th></tr>
+  <tr><th>메서드 이름으로 쿼리 만들기</th><td>됨</td><td>됨</td></tr>
+  <tr><th><code>@Query</code></th><td>JPQL 또는 SQL</td><td>SQL</td></tr>
+  <tr><th>연관관계 (<code>@OneToMany</code> 등)</th><td>됨</td><td>없음. 조인 SQL을 쓰거나 따로 조회해 합친다.</td></tr>
+  <tr><th>지연 로딩</th><td>됨</td><td>없음</td></tr>
+  <tr><th>변경 감지 (값만 바꾸면 자동 저장)</th><td>됨</td><td>없음. <code>save()</code>를 직접 부른다.</td></tr>
+  <tr><th>1차 캐시</th><td>있음</td><td>없음</td></tr>
+  <tr><th>엔티티로 테이블 자동 생성</th><td>됨 (<code>ddl-auto</code>)</td><td>없음. <code>schema.sql</code>이나 Flyway를 쓴다. 둘 다 설정이 더 필요하다 (아래).</td></tr>
+  <tr><th><code>@Transactional</code></th><td>됨</td><td>됨. 메서드가 <code>Mono</code>나 <code>Flux</code>를 반환해야 한다.</td></tr>
+</table>
+<ul><li>테이블을 만드는 방법 (PostgreSQL 기준)<ul><li><code>schema.sql</code>: <code>spring.sql.init.mode=always</code>를 넣어야 실행된다.</li><li>Flyway: JDBC로 접속하므로 JDBC 드라이버와 <code>spring.flyway.url</code>을 따로 설정한다.</li></ul></li><li>JPA에 익숙하면 <code>save()</code>를 빠뜨리기 쉽다.<ul><li>JPA: 트랜잭션 안에서 <code>order.setStatus(...)</code>만 해도 저장된다.</li><li>R2DBC: <code>save()</code>를 부르고 그 결과를 반환해야 저장된다.</li></ul></li></ul>
+<h2>6. 외부 API 호출</h2>
+<div class="compare">
+<div><h4>기존: Spring MVC</h4><pre class="code">String status(long orderId) {
+    return restTemplate.getForObject(
+        "/deliveries/{id}", String.class, orderId);
+}</pre></div>
+<div><h4>WebFlux</h4><pre class="code">Mono&lt;String&gt; status(long orderId) {
+    return webClient.get()
+        .uri("/deliveries/{id}", orderId)
+        .retrieve()
+        .bodyToMono(String.class);
+}</pre></div>
+</div>
+<ul><li>바뀌는 것: HTTP 라이브러리와 반환 타입</li></ul>
+<h2>7. Controller만 바꾸면 효과가 없다</h2>
+<ul><li>Controller만 <code>Flux</code>로 바꾸고 JPA를 그대로 쓰면, JPA가 이벤트 루프를 멈춘다.</li><li>논블로킹의 효과를 모두 얻으려면 DB와 외부 API 호출까지 바꿔야 한다.</li><li>JPA를 남겨야 하면 다른 스레드(<code>boundedElastic</code>)에서 실행한다. 그만큼 스레드가 필요하다 (<a href="/webflux-6.html">6단계</a>).</li></ul>
 
-<h2>5. 테스트와 블로킹 찾기</h2>
-<h3>StepVerifier: 결과를 순서대로 확인</h3>
-<pre class="code">StepVerifier.create(Flux.just(1, 2, 3).map(n -&gt; n * 10))
-    .expectNext(10, 20, 30)
-    .verifyComplete();</pre><ul><li><code>StepVerifier.withVirtualTime</code>을 쓰면 1시간 기다리는 코드도 바로 테스트할 수 있다.</li><li>이 프로젝트의 <code>ExerciseTest</code>에 예제가 있다.</li></ul>
-<h3>BlockHound: 이벤트 루프를 멈추는 코드 찾기</h3>
-<ul><li>이벤트 루프에서 블로킹 코드가 실행되면 오류를 내는 라이브러리다.</li><li>테스트할 때 켜 두면 실수로 넣은 JDBC 호출이나 <code>Thread.sleep</code>을 찾을 수 있다.</li><li>JDK 13 이상에서는 JVM 옵션 <code>-XX:+AllowRedefinitionToAddDeleteMethods</code>가 있어야 동작한다.</li></ul>
-
-<section id="exp7">
-  <h2>실험 7. API를 6번 호출할 때 동시에 몇 개씩 보내나</h2>
-  <ul><li>버튼을 누르면 이 서버가 1초 걸리는 API를 6번 호출한다.<ul><li>실제로 HTTP 요청을 보낸다. 상대는 실험 1에서 쓴 <code>/api/non-blocking</code>이다.</li></ul></li><li>확인할 것: 요청이 한꺼번에 나가는지, 나눠서 나가는지</li></ul>
-  <table>
-    <tr><th></th><th>예상 시간</th><th>계산</th></tr>
-    <tr><th><code>concatMap</code></th><td>6초</td><td>하나가 끝나야 다음을 보낸다. 6 × 1초</td></tr>
-    <tr><th><code>flatMap</code></th><td>1초</td><td>6개를 한꺼번에 보낸다.</td></tr>
-    <tr><th><code>flatMap(…, 2)</code>, <code>flatMapSequential(…, 2)</code></th><td>3초</td><td>2개씩 보낸다. 6 ÷ 2 × 1초</td></tr>
-  </table>
-  <button onclick="fanOut(this, 'concatMap', 'concatMap')">concatMap</button>
-  <button onclick="fanOut(this, 'flatMap', 'flatMap')">flatMap</button>
-  <button onclick="fanOut(this, 'flatMap2', 'flatMap(…, 2)')">flatMap(…, 2)</button>
-  <button onclick="fanOut(this, 'flatMapSequential2', 'flatMapSequential(…, 2)')">flatMapSequential(…, 2)</button>
-  <button class="sub" onclick="clearOut('out-fan')">지우기</button>
-  <div class="board-slot"></div>
-  <div id="out-fan"></div>
-  <h3>네트워크 바에서 확인할 것</h3>
-  <ul><li><code>fan-out</code> 요청 1개만 보인다. API 호출 6번은 브라우저가 아니라 서버가 보내기 때문이다.</li></ul>
-  <h3>분석</h3>
-  <ul><li>타임라인에서 막대가 시작하는 시각이 동시에 보낸 개수를 보여 준다.<ul><li><code>concatMap</code>: 계단처럼 하나씩 시작한다.</li><li><code>flatMap</code>: 6개가 함께 시작한다.</li></ul></li><li><code>flatMap(…, 2)</code>는 먼저 끝난 것부터 나와서 순서가 바뀔 수 있다.</li><li><code>flatMapSequential(…, 2)</code>는 최대 2개까지 보내고, 결과는 보낸 순서로 나온다.<ul><li>먼저 끝난 결과는 앞의 것이 끝날 때까지 메모리에 보관한다.</li><li>맨 앞 호출이 느리면, 뒤 호출이 먼저 끝나도 다음 호출을 보내지 않는다.</li><li>이 실험은 모든 호출이 1초라서 <code>flatMap(…, 2)</code>와 걸리는 시간이 같다.</li></ul></li></ul>
-</section>
-
-<section id="exp8">
-  <h2>실험 8. 처리하는 속도보다 데이터가 빨리 나오면</h2>
-  <ul><li>0.01초마다 번호가 하나씩 나온다. 받는 쪽은 하나를 처리하는 데 0.1초가 걸린다.</li><li>5개를 처리하면 끝낸다.</li><li>확인할 것: 어떤 번호를 처리하고, 오류가 나는지</li></ul>
-  <pre class="code">Flux.interval(Duration.ofMillis(10))     // 0.01초마다 하나씩
-    .onBackpressureDrop()                // 이 줄을 바꿔 가며 실행한다
-    .concatMap(n -&gt; process(n), 1)       // 하나에 0.1초
-    .take(5)</pre>
-  <button onclick="pressure(this, 'none', '정하지 않음')">정하지 않음</button>
-  <button onclick="pressure(this, 'drop', '버린다 (Drop)')">버린다</button>
-  <button onclick="pressure(this, 'latest', '최근 것만 (Latest)')">최근 것만 남긴다</button>
-  <button onclick="pressure(this, 'buffer', '20개까지 쌓는다 (Buffer)')">20개까지 쌓는다</button>
-  <button class="sub" onclick="clearOut('out-pressure')">지우기</button>
-  <div id="out-pressure"></div>
-  <h3>분석</h3>
-  <ul><li>정하지 않음: 받을 준비가 안 됐는데 다음 데이터가 나와서 바로 오류로 끝난다.</li><li>버린다: 처리하는 0.1초 동안 나온 약 10개를 버린다. 그래서 번호가 10씩 건너뛴다.</li><li>최근 것만: 기다리던 것 중 가장 마지막 번호를 처리한다.</li><li>20개까지 쌓는다: 약 0.2초 만에 20개가 차서 오류로 끝난다.<ul><li>쌓아 두는 것은 잠깐 몰릴 때만 도움이 된다. 계속 느리면 결국 넘친다.</li></ul></li></ul>
-</section>
-
-<section id="exp9">
-  <h2>실험 9. 외부 API가 실패하거나 응답하지 않으면</h2>
-  <ul><li>외부 API를 흉내 낸 코드를 시간 제한 0.5초, 재시도 최대 3번으로 호출한다.</li><li>재시도 간격은 0.1초부터 시작해 점점 늘어난다.</li></ul>
-  <button onclick="retry(this, 'flaky')">두 번 실패한 뒤 성공하는 API</button>
-  <button onclick="retry(this, 'hang')">응답하지 않는 API</button>
-  <div id="out-retry"></div>
-  <h3>분석</h3>
-  <ul><li>두 번 실패한 뒤 성공: 세 번째 시도에서 결과를 받는다. 사용자는 실패한 것을 모른다.</li><li>응답하지 않음: 처음 1번과 재시도 3번, 모두 4번 시도한 뒤 "조회 실패"를 쓴다.<ul><li>0.5초씩 4번에 재시도 간격을 더해 약 2.4~3초가 걸린다.</li></ul></li><li>재시도 간격은 정해 둔 값에서 조금씩 달라진다.<ul><li>여러 서버가 같은 순간에 다시 요청해 상대 서버에 몰리는 것을 막기 위해서다.</li></ul></li></ul>
-</section>
-
-<section id="exp10">
-  <h2>실험 10. 스레드가 바뀐 뒤에도 값을 읽을 수 있나</h2>
-  <ul><li>같은 값 <code>kim</code>을 <code>ThreadLocal</code>과 <code>Context</code>에 넣는다.</li><li>타이머로 잠깐 기다려 스레드가 바뀐 뒤에 두 값을 읽는다.</li></ul>
-  <button onclick="carry(this)">실행</button>
-  <div id="out-context"></div>
-  <h3>분석</h3>
-  <ul><li>값을 넣은 스레드는 이벤트 루프, 읽은 스레드는 타이머 스레드(<code>parallel-N</code>)다.</li><li><code>ThreadLocal</code>: 스레드마다 값을 따로 보관하므로, 다른 스레드에서는 보이지 않는다.</li><li><code>Context</code>: 구독에 붙어 있으므로 스레드가 바뀌어도 읽을 수 있다.</li></ul>
-</section>
-
-<script src="/webflux.js"></script>
 </body>
 </html>

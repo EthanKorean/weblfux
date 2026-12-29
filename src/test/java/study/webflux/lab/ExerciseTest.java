@@ -32,7 +32,7 @@ class ExerciseTest {
                 .verifyComplete();
     }
 
-    // 실험 4
+    // 실험 3
     @Test
     void flux는_5개_뒤_done_이벤트() {
         StepVerifier.Step<ServerSentEvent<String>> step =
@@ -65,7 +65,7 @@ class ExerciseTest {
                 .verifyComplete();
     }
 
-    // 실험 3
+    // 실험 4
     @Test
     void 짝수만_골라_10배() {
         StepVerifier.create(controller.operator("map"))

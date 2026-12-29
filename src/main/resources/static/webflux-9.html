@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebFlux</title>
+<link rel="stylesheet" href="/common.css">
+<script src="/nav.js"></script>
+<script src="/tooltip.js"></script>
+<script src="/factory.js"></script>
+<script src="/network.js"></script>
+<script src="/diagram.js"></script>
+<script src="/code.js"></script>
+</head>
+<body data-page="webflux" data-step="9">
+<nav class="menu" id="menu"></nav>
+<h1><small>데이터가 처리 속도보다 빨리 나올 때</small></h1>
+
+<h2>1. 백프레셔</h2>
+<h3>무엇</h3>
+<ul><li>데이터를 받는 쪽이 "지금 몇 개까지 받을 수 있다"고 보내는 쪽에 알리는 기능이다.</li><li>보내는 쪽은 그 개수만큼만 보낸다.</li></ul>
+<h3>이유</h3>
+<ul><li>보내는 쪽이 더 빠르면 처리하지 못한 데이터가 메모리에 계속 쌓인다.</li><li>DB에서 100만 건을 읽을 때, 처리한 만큼만 더 읽으면 메모리에 쌓이지 않는다.<ul><li>PostgreSQL에서 DB가 나눠 보내게 하려면 드라이버의 <code>fetchSize</code>도 정해야 한다. 기본값 0은 제한 없음이다.</li><li><code>collectList()</code>로 모으면 다시 모두 메모리에 올라간다.</li></ul></li></ul>
+<h3>기존과 차이</h3>
+<ul><li>MVC: 보통 <code>List</code>로 100만 건을 모두 메모리에 올린 뒤 처리한다.</li><li>WebFlux: <code>Flux</code>로 조금씩 받아 처리한다. 얼마나 받을지는 WebFlux와 연산자가 알아서 요청한다.</li></ul><details class="help"><summary>예시: 받을 개수를 직접 정하기</summary><pre class="code">// 처음에 10개를 요청하고, 8개를 처리할 때마다 8개를 더 요청한다
+orderRepository.findAll()
+    .limitRate(10)</pre></details>
+<h3>속도를 늦출 수 없는 데이터</h3>
+<ul><li>시계, 센서, 시세처럼 정해진 시각에 나오는 데이터는 천천히 보내 달라고 할 수 없다.</li><li>받는 쪽이 느리면 오류가 나므로, 넘친 데이터를 어떻게 할지 정해야 한다.</li></ul><table>
+  <tr><th>연산자</th><th>넘친 데이터</th></tr>
+  <tr><th><code>onBackpressureDrop</code></th><td>버린다</td></tr>
+  <tr><th><code>onBackpressureLatest</code></th><td>가장 최근 것 하나만 남긴다</td></tr>
+  <tr><th><code>onBackpressureBuffer(1000)</code></th><td>1000개까지 쌓아 두고, 더 넘치면 오류를 낸다. 이어지는 연산자에 따라 쌓인 것을 다 처리한 뒤에 오류가 나오기도 한다</td></tr>
+</table>
+
+<section id="exp8">
+  <h2>실험 8. 처리하는 속도보다 데이터가 빨리 나오면</h2>
+  <p class="need"><b>먼저 알아야 할 것</b> <a href="/webflux-5.html">concatMap (5단계 Service)</a></p>
+  <ul><li>0.01초마다 번호가 하나씩 나온다. 받는 쪽은 하나를 처리하는 데 0.1초가 걸린다.</li><li>5개를 처리하면 끝낸다.</li><li>확인할 것: 어떤 번호를 처리하고, 오류가 나는지</li></ul>
+  <pre class="code">Flux.interval(Duration.ofMillis(10))     // 0.01초마다 하나씩
+    .onBackpressureDrop()                // 이 줄을 바꿔 가며 실행한다
+    .concatMap(n -&gt; process(n), 1)       // 하나에 0.1초
+    .take(5)</pre>
+  <button onclick="pressure(this, 'none', '정하지 않음')">정하지 않음</button>
+  <button onclick="pressure(this, 'drop', '버린다 (Drop)')">버린다</button>
+  <button onclick="pressure(this, 'latest', '최근 것만 (Latest)')">최근 것만 남긴다</button>
+  <button onclick="pressure(this, 'buffer', '20개까지 쌓는다 (Buffer)')">20개까지 쌓는다</button>
+  <button class="sub" onclick="clearOut('out-pressure')">지우기</button>
+  <div id="out-pressure"></div>
+  <h3>분석</h3>
+  <ul><li>정하지 않음: 받을 준비가 안 됐는데 다음 데이터가 나와서 바로 오류로 끝난다.</li><li>버린다: 처리하는 0.1초 동안 나온 약 10개를 버린다. 그래서 번호가 10씩 건너뛴다.</li><li>최근 것만: 기다리던 것 중 가장 마지막 번호를 처리한다.</li><li>20개까지 쌓는다: 약 0.2초 만에 20개가 차서 오류로 끝난다.<ul><li>쌓아 두는 것은 잠깐 몰릴 때만 도움이 된다. 계속 느리면 결국 넘친다.</li></ul></li></ul>
+</section>
+
+<script src="/webflux.js"></script>
+</body>
+</html>

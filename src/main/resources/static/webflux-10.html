@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebFlux</title>
+<link rel="stylesheet" href="/common.css">
+<script src="/nav.js"></script>
+<script src="/tooltip.js"></script>
+<script src="/factory.js"></script>
+<script src="/network.js"></script>
+<script src="/diagram.js"></script>
+<script src="/code.js"></script>
+</head>
+<body data-page="webflux" data-step="10">
+<nav class="menu" id="menu"></nav>
+<h1><small>외부 API가 실패하거나 응답하지 않을 때</small></h1>
+
+<h2>1. 시간 제한과 재시도</h2>
+<ul><li>외부 API가 응답하지 않아도 이벤트 루프는 멈추지 않는다.</li><li>하지만 끝나지 않은 요청이 계속 쌓이므로, 기다릴 시간을 정해야 한다.</li></ul><pre class="code">deliveryClient.status(orderId)
+    .timeout(Duration.ofSeconds(2))                          // 2초 안에 응답이 없으면 오류
+    .retryWhen(Retry.backoff(3, Duration.ofMillis(100)))     // 최대 3번 다시 시도. 간격을 점점 늘린다
+    .onErrorResume(e -&gt; Mono.just("조회 실패"))              // 그래도 안 되면 이 값을 쓴다</pre><ul><li>순서가 중요하다. <code>timeout</code>이 <code>retryWhen</code>보다 위에 있으면 시도마다 2초씩 기다린다.<ul><li>아래에 두면 재시도를 모두 합쳐 2초가 된다.</li></ul></li><li>재시도는 여러 번 실행해도 결과가 같은 요청에만 쓴다.<ul><li>조회는 괜찮다. 결제 요청을 재시도하면 두 번 결제될 수 있다.</li></ul></li></ul>
+
+<section id="exp9">
+  <h2>실험 9. 외부 API가 실패하거나 응답하지 않으면</h2>
+  <p class="need"><b>먼저 알아야 할 것</b> <a href="/webflux-4.html#exp4">onErrorResume (실험 4)</a></p>
+  <ul><li>외부 API를 흉내 낸 코드를 시간 제한 0.5초, 재시도 최대 3번으로 호출한다.</li><li>재시도 간격은 0.1초부터 시작해 점점 늘어난다.</li></ul>
+  <button onclick="retry(this, 'flaky')">두 번 실패한 뒤 성공하는 API</button>
+  <button onclick="retry(this, 'hang')">응답하지 않는 API</button>
+  <div id="out-retry"></div>
+  <h3>분석</h3>
+  <ul><li>두 번 실패한 뒤 성공: 세 번째 시도에서 결과를 받는다. 사용자는 실패한 것을 모른다.</li><li>응답하지 않음: 처음 1번과 재시도 3번, 모두 4번 시도한 뒤 "조회 실패"를 쓴다.<ul><li>0.5초씩 4번에 재시도 간격을 더해 약 2.4~3초가 걸린다.</li></ul></li><li>재시도 간격은 정해 둔 값에서 조금씩 달라진다.<ul><li>여러 서버가 같은 순간에 다시 요청해 상대 서버에 몰리는 것을 막기 위해서다.</li></ul></li></ul>
+</section>
+
+<script src="/webflux.js"></script>
+</body>
+</html>

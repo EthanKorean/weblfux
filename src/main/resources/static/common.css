@@ -68,8 +68,6 @@ pre.code { padding: 14px 16px; line-height: 1.75; tab-size: 4; }
 .c-type { color: var(--code-type); }
 .c-method { color: var(--code-method); }
 
-/* 설명 상자 */
-.note { padding: 9px 14px; border-radius: 8px; border: 1px solid; margin: 10px 0; background: var(--surface-2);        border-color: var(--border-strong); color: var(--muted); }
 
 table { border-collapse: collapse; width: 100%; margin: 8px 0; }
 td, th { border-bottom: 1px solid var(--border); padding: 7px 10px; text-align: left; vertical-align: top; }
@@ -81,7 +79,6 @@ h1 small { color: var(--muted); font-size: 15px; font-weight: 500; }
 ul { padding-left: 1.3em; margin: 8px 0; }
 li { margin: 3px 0; }
 li > ul { margin: 2px 0 4px; color: var(--muted); }
-td > ul:first-child { margin-top: 0; }
 details.help > ul { background: var(--surface-2); border-radius: 8px; padding: 8px 12px 8px 30px; margin: 6px 0; font-size: 14px; }
 
 /* 접어 둔 예시: 본문은 기술 설명만 두고, 필요한 사람만 펼쳐 본다 */
@@ -186,8 +183,10 @@ section[id], h2[id], .concepts > div[id] { scroll-margin-top: calc(var(--menu-h,
 
 /* WebFlux 단계 메뉴와 이전·다음 버튼 (nav.js) */
 .toc ol.steps { list-style: none; margin: 8px 0 0; padding: 0; }
-.toc .steps > li { border-top: 1px solid var(--border); padding: 5px 0; }
-.toc .steps > li > a { font-size: 14.5px; padding: 7px 10px; }
+.toc .steps > li { border-top: 1px solid var(--border); padding: 3px 0; }
+.toc .steps > li.group { padding: 12px 10px 4px; font-size: 12px; font-weight: 700; color: var(--faint); }
+.toc .steps > li.group + li { border-top: 0; }
+.toc .steps > li > a { font-size: 14px; padding: 5px 10px; }
 .toc .steps > li:first-child { border-top: 0; }
 .toc .steps > li > a.here { background: var(--accent); color: var(--on-color); font-weight: 700; }
 .toc .steps > li > div { padding: 4px 0 6px 10px; }
@@ -255,6 +254,9 @@ html { scroll-padding-bottom: calc(var(--net-h, 60px) + 14px); }
 .netbar .track i { position: absolute; top: 0; bottom: 0; min-width: 1px; }
 .netbar i.queue { background: var(--faint); } .netbar i.wait { background: var(--wait); } .netbar i.recv { background: var(--recv); } .netbar i.none { background: var(--border-strong); }
 
+/* 실험 앞에 두는 링크: 다른 단계에서 설명한 내용 */
+.need { margin: 6px 0 10px; font-size: 14px; color: var(--muted); }
+.need b { margin-right: 6px; color: var(--strong); }
 /* 준비 점검 (HTTPS 인증서 확인) */
 .prep { list-style: none; padding: 0; margin: 6px 0; }
 .prep li { padding: 3px 0; }

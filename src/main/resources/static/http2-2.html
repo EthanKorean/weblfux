@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WebFlux · HTTP/2 2단계</title>
+<title>WebFlux</title>
 <link rel="stylesheet" href="/common.css">
 <script src="/nav.js"></script>
 <script src="/tooltip.js"></script>
@@ -14,7 +14,7 @@
 </head>
 <body data-page="http2" data-step="2">
 <nav class="menu" id="menu"></nav>
-<h1>2단계. 연결 맺기 <small>브라우저와 서버가 HTTP/2를 쓰기로 정하는 과정</small></h1>
+<h1><small>브라우저와 서버가 HTTP/2를 쓰기로 정하는 과정</small></h1>
 
 <h2>1. 버전을 정하는 방법</h2>
 <dl class="concepts">
@@ -36,12 +36,7 @@ server.ssl.certificate-private-key=file:certs/server.key</pre>
 <ul><li>인증서를 설정하고 <code>server.http2.enabled=true</code>를 켜면 된다. 컨트롤러는 바꾸지 않는다.</li><li>이 프로젝트는 비교용 포트를 여러 개 열어야 해서, 설정 대신 <code>ProtocolServers.java</code>에서 서버를 직접 띄운다.</li></ul>
 <h3>앞에 프록시가 있을 때</h3>
 <ul><li>Nginx나 로드 밸런서가 HTTPS를 처리하면, 브라우저와 HTTP/2로 통신하는 것은 WebFlux가 아니라 프록시다.</li><li>프록시와 WebFlux 사이는 보통 HTTP/1.1이고, 프록시 설정으로 정한다.<ul><li>이때는 프록시에서 HTTP/2를 켜야 브라우저에 효과가 있다.</li></ul></li></ul>
-<section>
-  <h2>준비 점검</h2>
-  <ul><li>이 화면의 실험은 HTTPS 포트 3개로 요청을 보낸다.</li><li>모두 <b style="color:var(--done)">✔ 준비됨</b>으로 나와야 실험할 수 있다.</li></ul>
-  <ul class="prep" id="prep"></ul>
-  <button class="sub" onclick="Lab.prepCheck($('prep'))">다시 확인</button>
-</section>
+<section id="prep"></section>
 
 <section id="exp2">
   <h2>실험 2. 어떤 HTTP 버전으로 연결됐나</h2>

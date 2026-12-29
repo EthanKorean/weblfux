@@ -308,6 +308,9 @@ html { scroll-padding-bottom: calc(var(--net-h, 60px) + 14px); }
 .factory .thr.blocked .lamp { background: var(--block); box-shadow: 0 0 10px var(--block); }
 .factory .thr.blocked .tstate { color: var(--block); font-weight: 700; }
 @keyframes alarm { 50% { box-shadow: 0 0 16px rgba(238, 113, 104, .8); } }
+.factory .threads.many .thr { padding: 2px 8px; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.factory .threads.many .tcount { display: none; }
+.factory .threads.many .tstate { display: inline; margin-left: 6px; }
 .factory .thr.ghost { opacity: .5; border-style: dashed; }
 
 .factory .sub { border: 1px solid var(--border); border-radius: 7px; padding: 5px 7px; margin-bottom: 6px; transition: border-color .3s, box-shadow .3s; }

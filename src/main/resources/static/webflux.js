@@ -68,6 +68,15 @@ function runFlux(btn) {
 // 6개를 동시에 보내고 현황판에 그림
 const runMany = (btn, path, outId) => Factory.run(btn, { out: outId, title: `/api/${path} × 6`, url: `/api/${path}`, count: 6 });
 
+/** 실험 0: 서버가 같은 요청 12개를 Spring MVC 또는 WebFlux에 보낸다 */
+const TOMCAT = (name, size) => ({ name, size, others: '빈 스레드가 없으면 다른 요청은 기다린다' });
+const compare = (btn, server, label, pool) => Factory.run(btn, {
+  out: 'out-compare', title: label, count: 12, sender: '이 서버 (WebClient)', url: '/api/compare/' + server, pool,
+  note: r => `요청을 받은 스레드 ${r.threads}개 · 그중 멈춰서 기다린 스레드 ${r.blocked}개`,
+  record: (out, title, summary, error, r) => Lab.record(out, ['서버', '모두 끝난 시간', '요청을 받은 스레드', '멈춰서 기다린 스레드'],
+    error ? [title, '요청 실패', error, '-'] : [title, summary.total.toFixed(1) + '초', r.threads + '개', r.blocked + '개']),
+});
+
 // ── 심화 (8~11단계) ─────────────────────────────────────────────
 
 /** 실험 7: 서버가 API를 6번 호출한다. 호출은 서버가 하므로 현황판에서 본다 */

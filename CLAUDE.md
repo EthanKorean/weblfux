@@ -51,6 +51,7 @@
 
 ### 5. Java 패키지는 하는 일로 나눈다
 - `lab`: 실험 API 컨트롤러 · `monitor`: 요청 현황판 방송 · `server`: HTTP/2·HTTP/3 서버와 인증서
+- `study.mvc`: 실험 0의 비교용 Spring MVC 서버. WebFlux가 컨트롤러로 등록하지 않게 `study.webflux` 밖에 둔다
 - DB와 업무 로직이 없으므로 `controller/service/repository`로 나누지 않는다.
 
 ## 환경

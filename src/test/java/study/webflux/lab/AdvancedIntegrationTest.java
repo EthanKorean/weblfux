@@ -16,7 +16,7 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.web.reactive.function.client.WebClient;
 import study.webflux.monitor.SeenByServerFilter;
 
-/** WebFlux 심화(8~11단계) 화면이 말하는 내용을 실제 서버로 확인합니다. */
+/** WebFlux 실험 0과 심화(8~11단계) 화면이 말하는 내용을 실제 서버로 확인합니다. */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {"study.tls.enabled=false", "study.monitor.port=0"})
 class AdvancedIntegrationTest {
 
@@ -37,6 +37,17 @@ class AdvancedIntegrationTest {
 
     private <T> T get(String path, Class<T> type) {
         return client.get().uri(path).retrieve().bodyToMono(type).block(Duration.ofSeconds(15));
+    }
+
+    // 실험 0
+    @ParameterizedTest
+    @CsvSource({"mvc-4,3,4,4", "mvc-12,1,12,12", "mvc-virtual,1,12,12", "webflux,1,2,0"})
+    void MVC는_동시_요청만큼_스레드가_필요하고_WebFlux는_2개로_처리한다(String server, int seconds, int threads, int blocked) {
+        CompareController.Compared r = WebClient.create("http://localhost:" + port).get().uri("/api/compare/" + server)
+                .retrieve().bodyToMono(CompareController.Compared.class).block(Duration.ofSeconds(15));
+        assertThat(r.elapsedMs()).isBetween(seconds * 1000L - 50, seconds * 1000L + 900);
+        assertThat(r.threads()).isEqualTo(threads);
+        assertThat(r.blocked()).isEqualTo(blocked);
     }
 
     // 실험 7

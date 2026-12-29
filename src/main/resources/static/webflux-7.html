@@ -28,7 +28,7 @@
 <h3>WebFlux를 써도 달라지지 않는 것</h3>
 <ul><li>요청 하나가 걸리는 시간은 거의 같다. DB가 1초 걸리면 둘 다 1초다.</li><li>달라지는 것은 같은 수의 스레드로 동시에 처리할 수 있는 요청 수다.</li></ul>
 <h3>가상 스레드</h3>
-<ul><li>Java 21부터 쓸 수 있는 가벼운 스레드다.</li><li>Spring MVC의 코드를 그대로 두고 기다리는 동안의 스레드 낭비를 줄인다.<ul><li>가상 스레드가 멈춰서 기다리는 동안, 그것을 실행하던 실제 스레드는 다른 일을 한다.</li><li>Java 21~23에서는 <code>synchronized</code> 안에서 기다리면 실제 스레드도 멈춘다. Java 24부터 대부분 해결됐다.</li></ul></li><li>Spring Boot 3.2부터 <code>spring.threads.virtual.enabled=true</code>로 켠다.</li><li>동시 요청이 많아 스레드가 부족한 것만 문제라면, WebFlux로 바꾸기 전에 먼저 검토한다.</li></ul>
+<ul><li>Java 21부터 쓸 수 있는 가벼운 스레드다.</li><li>Spring MVC의 코드를 그대로 두고 기다리는 동안의 스레드 낭비를 줄인다.<ul><li>가상 스레드가 멈춰서 기다리는 동안, 그것을 실행하던 실제 스레드는 다른 일을 한다.</li><li>Java 21~23에서는 <code>synchronized</code> 안에서 기다리면 실제 스레드도 멈춘다. Java 24부터 대부분 해결됐다.</li></ul></li><li>Spring Boot 3.2부터 <code>spring.threads.virtual.enabled=true</code>로 켠다.</li><li>동시 요청이 많아 스레드가 부족한 것만 문제라면, WebFlux로 바꾸기 전에 먼저 검토한다.<ul><li>세 가지를 비교한 결과는 <a href="/#exp0">1단계의 실험 0</a>에서 볼 수 있다.</li></ul></li></ul>
 
 <h2>2. Node.js와 비교</h2>
 <h3>비슷한 점</h3>

@@ -33,7 +33,7 @@
 </table>
 
 <h2 id="network-guide">3. 실험 보는 방법</h2>
-<ul><li>실험 버튼을 누르면 브라우저가 서버로 요청을 보낸다. 결과는 두 곳에서 본다.</li><li>실험은 2단계부터 있다.</li></ul>
+<ul><li>실험 버튼을 누르면 브라우저가 서버로 요청을 보낸다. 결과는 두 곳에서 본다.</li></ul>
 <table>
   <tr><th></th><th>위치</th><th>보여 주는 것</th></tr>
   <tr><th>요청 현황판</th><td>실험 버튼 아래</td><td>서버가 요청을 처리하는 과정</td></tr>
@@ -44,5 +44,41 @@
 <h3>네트워크 바</h3>
 <ul><li>실험을 실행한 뒤 바를 누르면 요청별 시간이 펼쳐진다.</li><li>표의 줄에 마우스를 올리면 요청과 응답의 헤더와 바디가 나온다.<ul><li>요청 헤더는 서버가 받은 값이다.</li></ul></li><li>시간 막대에 마우스를 올리면 구간별 시간이 나온다.</li><li>더 자세히 보려면 크롬에서 F12 → Network(네트워크)를 연다. 열 제목을 우클릭해 Protocol과 Connection ID를 켠다.</li></ul>
 
+<section id="exp0">
+  <h2>실험 0. 같은 요청을 Spring MVC와 WebFlux에 보내면</h2>
+  <ul><li>1초 걸리는 요청 12개를 동시에 보낸다.<ul><li>1초는 DB나 외부 API의 응답을 기다리는 시간을 대신한다.</li><li>브라우저는 HTTP/1.1로 서버 하나에 연결을 6개까지만 맺는다. 그래서 이 서버가 12개를 대신 보낸다.</li></ul></li><li>받는 서버만 바꾼다.<ul><li>Spring MVC: 이 프로젝트에 함께 띄운 Tomcat이 받는다. 스레드는 4개, 12개, 가상 스레드로 바꿔 본다.</li><li>WebFlux: 이 서버의 이벤트 루프 2개가 받는다.</li></ul></li><li>Tomcat의 기본값은 최대 200개다. 요청 12개로도 스레드가 부족한 상황을 볼 수 있게 4개로 줄였다.</li><li>확인할 것: 모두 끝날 때까지 걸리는 시간, 멈춰서 기다린 스레드 수</li></ul>
+  <pre class="code">// Spring MVC: 요청을 맡은 스레드가 1초 동안 멈춘다
+@GetMapping("/api/slow")
+Result slow() throws InterruptedException {
+    Thread.sleep(1000);
+    return new Result(received, threadName());
+}
+
+// WebFlux: 1초 뒤에 알려 달라고 등록하고, 스레드는 다른 요청을 처리한다
+@GetMapping("/api/non-blocking")
+Mono&lt;Result&gt; nonBlocking() {
+    return Mono.delay(Duration.ofSeconds(1)).map(tick -&gt; new Result(received, threadName()));
+}</pre>
+  <table>
+    <tr><th></th><th>예상 시간</th><th>계산</th></tr>
+    <tr><th>Spring MVC, 스레드 4개</th><td>3초</td><td>한 번에 4개씩만 처리한다. 12 ÷ 4 × 1초</td></tr>
+    <tr><th>Spring MVC, 스레드 12개</th><td>1초</td><td>요청마다 스레드가 1개씩 있다.</td></tr>
+    <tr><th>Spring MVC, 가상 스레드</th><td>1초</td><td>요청마다 가상 스레드를 새로 만든다.</td></tr>
+    <tr><th>WebFlux, 이벤트 루프 2개</th><td>1초</td><td>이벤트 루프는 멈추지 않는다. 12개가 동시에 1초를 기다린다.</td></tr>
+  </table>
+  <button onclick="compare(this, 'mvc-4', 'Spring MVC · 스레드 4개', TOMCAT('톰캣 스레드', 4))">Spring MVC · 스레드 4개</button>
+  <button onclick="compare(this, 'mvc-12', 'Spring MVC · 스레드 12개', TOMCAT('톰캣 스레드', 12))">Spring MVC · 스레드 12개</button>
+  <button onclick="compare(this, 'mvc-virtual', 'Spring MVC · 가상 스레드', TOMCAT('가상 스레드', 0))">Spring MVC · 가상 스레드</button>
+  <button onclick="compare(this, 'webflux', 'WebFlux · 이벤트 루프 2개')">WebFlux · 이벤트 루프 2개</button>
+  <button class="sub" onclick="clearOut('out-compare')">지우기</button>
+  <div class="board-slot"></div>
+  <div id="out-compare"></div>
+  <h3>네트워크 바에서 확인할 것</h3>
+  <ul><li>요청은 1개만 나온다. 12개는 브라우저가 아니라 이 서버가 보내기 때문이다.</li></ul>
+  <h3>분석</h3>
+  <ul><li>Spring MVC, 스레드 4개: 스레드 4개가 모두 멈춰 있는 동안 나머지 요청 8개는 시작하지 못한다.<ul><li>서버를 켠 뒤 처음 실행하면 준비하는 시간 때문에 3초보다 조금 더 걸린다.</li></ul></li><li>Spring MVC, 스레드 12개: WebFlux와 똑같이 1초 걸린다.<ul><li>스레드만 충분하면 Spring MVC도 느리지 않다.</li><li>대신 동시 요청이 늘어나는 만큼 스레드도 늘려야 한다.</li></ul></li><li>WebFlux: 이벤트 루프 2개가 12개를 모두 받는다. 멈춰서 기다린 스레드는 없다.<ul><li>1초가 지나면 타이머 스레드(<code>parallel-N</code>)가 남은 처리를 실행한다. 이 스레드도 멈춰서 기다리지 않는다.</li></ul></li><li><b>WebFlux는 요청 하나를 더 빨리 처리하지 않는다. 같은 일을 더 적은 스레드로 처리한다.</b></li><li>가상 스레드: Spring MVC 코드를 그대로 두고도 1초에 끝난다.<ul><li>12개가 멈춰서 기다리지만, 가상 스레드라서 실제 스레드를 하나씩 차지하지 않는다.</li><li>가상 스레드와 WebFlux 중 고르는 기준은 <a href="/webflux-7.html">7단계</a>에서 설명한다.</li></ul></li></ul>
+</section>
+
+<script src="/webflux.js"></script>
 </body>
 </html>

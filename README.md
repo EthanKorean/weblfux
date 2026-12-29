@@ -28,7 +28,7 @@ Spring WebFlux를 직접 돌려 보며 익히는 **스터디용** 프로젝트. 
 ## 실험
 | 화면 | 단계 | # | 주제 | 확인할 것 |
 |---|---|---|---|---|
-| ① WebFlux | 1 왜 필요할까 | - | 문제와 해결 방법, 실험 보는 방법 | |
+| ① WebFlux | 1 왜 필요할까 | 0 | 같은 요청을 Spring MVC와 WebFlux에 보내면 | 요청 12개: MVC 스레드 4개 3초, 12개 1초, 가상 스레드 1초 / WebFlux 이벤트 루프 2개 1초 |
 | | 2 이벤트 루프 | 1 | 이벤트 루프를 멈추지 않을 때와 멈출 때 | 요청 6개: 논블로킹 1초, 블로킹 3~4초 |
 | | 3 Mono와 Flux | 2 | Mono는 구독해야 실행된다 | 구독 전 0번, 두 번 구독하면 2번 실행 |
 | | | 3 | Flux로 결과를 하나씩 보내기 | 0.5초마다 1건씩 도착 (SSE) |
@@ -63,6 +63,8 @@ Spring WebFlux를 직접 돌려 보며 익히는 **스터디용** 프로젝트. 
 | 8003 TCP | HTTPS + HTTP/1.1 전용 (HTTP/2와 비교용) |
 | 8001 / 8004 | 요청 현황판 방송 (HTTP 화면용 / HTTPS 화면용) |
 
+실험 0의 비교용 Tomcat은 서버 안에서만 부르므로 localhost에만 열고, 포트 번호는 운영체제가 정합니다.
+
 원격 PC에서 접속하면 방화벽에서 위 포트를 열어야 할 수 있습니다 (Ubuntu: `sudo ufw allow 8002` 등, 8002은 UDP도).
 포트는 `application.properties`의 `study.*`에서 바꿉니다.
 
@@ -81,6 +83,7 @@ Spring WebFlux를 직접 돌려 보며 익히는 **스터디용** 프로젝트. 
 ## 구성
 - `lab` 패키지: 실험 API
   - `LabController`: ① 실험 1~6 (`/api/*`)
+  - `CompareController`: ① 실험 0 (`/api/compare/*`)
   - `AdvancedController`: ① 실험 7~10, 심화 (`/api/advanced/*`)
   - `ProtocolController`: ② ③ 실험 (`/api/proto/*`), HTTP/3 자기 호출 클라이언트
 - `monitor` 패키지: 요청 현황판
@@ -88,13 +91,14 @@ Spring WebFlux를 직접 돌려 보며 익히는 **스터디용** 프로젝트. 
   - `SeenByServerFilter`: 서버가 본 연결 번호와 요청 헤더를 응답 헤더로 돌려줌 (네트워크 바용)
 - `server` 패키지: 추가 서버
   - `ProtocolServers`: HTTP/2·HTTP/1.1+TLS·HTTP/3 서버와 현황판 방송 서버를 추가로 띄움, 인증서 자동 생성·점검
+- `study.mvc` 패키지: 실험 0의 비교용 Spring MVC 서버 (Tomcat)
 - `static/index.html`·`webflux-2~11.html`, `http2*.html`, `http3*.html`: 단계별 화면 / `webflux.js`, `http2.js`, `http3.js`: 실험 버튼 / `factory.js`: 요청 현황판 / `network.js`: 네트워크 바 / `tooltip.js`: 시간 막대 툴팁 / `code.js`: 예제 코드 색칠 / `diagram.js`: 시퀀스 다이어그램·플로우차트 / `nav.js`: 메뉴와 목차 / `common.css`: 다크 테마
 - `docs/학습가이드.md`: 개념 설명
 - `docs/결정기록.md`: 결정 이유와 기각한 대안
 - 테스트 (`./gradlew test`)
   - `ExerciseTest`: StepVerifier 예제 (빠름, 서버 없음)
   - `ThreadIntegrationTest`: 실제 서버로 스레드 확인
-  - `AdvancedIntegrationTest`: ① 실험 7~10(심화) 확인
+  - `AdvancedIntegrationTest`: ① 실험 0, 7~10 확인
   - `ProtocolIntegrationTest`: 인증서 자동 생성, HTTP/2 연결 1개·블로킹 몰림, HTTP/3 응답, 현황판 방송 순서 (openssl 없으면 건너뜀)
 
 ## 필요

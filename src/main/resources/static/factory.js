@@ -33,13 +33,15 @@ const Factory = (() => {
   }).catch(() => setStatus('서버 정보를 받지 못함', 'err'));
 
   // ── 2. 도우미 ───────────────────────────────────────────
-  // 이벤트 루프 스레드인가? 이름: reactor-http-nio-N 또는 reactor-http-epoll-N 등
-  const isLoop = name => /reactor-http/.test(name || '');
-  const short = name => (name || '?').replace('reactor-http-', '');
+  // 요청을 받는 스레드인가? 이벤트 루프(reactor-http-epoll-N 등) 또는 톰캣 스레드(http-nio-…-exec-N, tomcat-handler-N)
+  const isReceiver = name => /^(reactor-http|http-nio|tomcat-handler)/.test(name || '');
+  const short = name => (name || '?').replace(/^reactor-http-|^http-nio-.*-(?=exec-)|^tomcat-(?=handler-)/, '');
+  // 요청을 받는 스레드의 종류. size: 미리 그려 둘 자리 수, others: 한 스레드가 멈췄을 때 다른 요청에 생기는 일
+  const EVENT_LOOP = { name: '이벤트 루프', size: 2, others: '이 스레드가 맡은 다른 요청도 기다린다' };
   // 숫자로 끝나는 스레드 이름 뒤의 조사: 1(일)·3·6·7·8·0은 '이', 2(이)·4·5·9는 '가'
   const iga = name => /[2459]$/.test(name) ? '가' : '이';
   const endOf = row => row.client ?? row.done;      // 브라우저가 응답을 다 받은 시각, 없으면 서버가 끝낸 시각
-  const SEGMENT = { recv: '받기·응답 만들기', block: '이벤트 루프 멈춤', wait: '타이머로 기다림', offl: '다른 스레드가 기다림' };
+  const SEGMENT = { recv: '받기·응답 만들기', block: '스레드 멈춤', wait: '타이머로 기다림', offl: '다른 스레드가 기다림' };
   const letter = k => k < 26 ? String.fromCharCode(65 + k) : 'Z' + (k - 25);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -64,14 +66,14 @@ const Factory = (() => {
       </div>
       <div class="arrow">▶</div>
       <div class="st">
-        <h4>③ 이벤트 루프</h4>
+        <h4>③ <span class="pool"></span></h4>
         <small>초록: 일하는 중 / 빨강: 멈춤</small>
         <div class="threads"></div>
       </div>
       <div class="arrow">▶</div>
       <div class="st">
         <h4>④ 1초를 기다리는 곳</h4>
-        <div class="sub" data-sub="block"><b>이벤트 루프</b> <span class="d">이벤트 루프가 멈춰서 기다림</span><div class="tokens"></div></div>
+        <div class="sub" data-sub="block"><b class="pool"></b> <span class="d">요청을 받은 스레드가 멈춰서 기다림</span><div class="tokens"></div></div>
         <div class="sub" data-sub="wait"><b>타이머</b> <span class="d">멈춘 스레드 없이 기다림</span><div class="tokens"></div></div>
         <div class="sub" data-sub="offl"><b>boundedElastic</b> <span class="d">다른 스레드가 대신 멈춰서 기다림</span><div class="tokens"></div></div>
       </div>
@@ -84,15 +86,15 @@ const Factory = (() => {
     </div>
     <div class="legend">
       <span><span class="tok">#1</span> 아직 안 읽힘</span>
-      <span><span class="tok recv">#1</span> 이벤트 루프가 받음</span>
-      <span><span class="tok block">#1</span> 이벤트 루프를 멈춤</span>
+      <span><span class="tok recv">#1</span> <span class="pool"></span>가 받음</span>
+      <span><span class="tok block">#1</span> <span class="pool"></span>를 멈춤</span>
       <span><span class="tok wait">#1</span> 타이머로 기다림</span>
       <span><span class="tok offl">#1</span> 다른 스레드가 기다림</span>
       <span><span class="tok done">#1</span> 완료</span>
     </div>
     <div class="fviz" hidden>
       <h4>타임라인</h4>
-      <canvas class="ftime" tabindex="0" role="img" aria-label="위아래 화살표 키로 막대별 설명을 볼 수 있음. 요청별, 이벤트 루프별 시간 막대. 같은 수치가 아래 표에 있음"></canvas>
+      <canvas class="ftime" tabindex="0" role="img" aria-label="위아래 화살표 키로 막대별 설명을 볼 수 있음. 요청별, 스레드별 시간 막대. 같은 수치가 아래 표에 있음"></canvas>
       <h4>요청별 결과</h4>
       <div class="ftable"></div>
     </div>
@@ -107,6 +109,7 @@ const Factory = (() => {
       el.innerHTML = TEMPLATE;
       this.$ = sel => el.querySelector(sel);
       this.run = null;
+      this.pool = EVENT_LOOP;
       boards.add(this);
       this.renderStatus();
       this.reset();
@@ -140,18 +143,19 @@ const Factory = (() => {
       this.el.querySelectorAll('.tokens').forEach(t => t.innerHTML = '');
       this.$('.flog').innerHTML = '';
       this.$('.fsum').style.display = 'none';
-      // 이벤트 루프 자리 2개를 미리 그려 둔다 (이 앱의 이벤트 루프 스레드는 2개)
-      this.ghosts = [this.addThreadCard('이벤트 루프', true), this.addThreadCard('이벤트 루프', true)];
+      this.el.querySelectorAll('.pool').forEach(e => { e.textContent = this.pool.name; });
+      this.ghosts = Array.from({ length: this.pool.size }, () => this.addThreadCard(this.pool.name, true));
     }
 
     /**
      * 새 실험 시작. 실행 ID를 돌려준다. 요청 주소에 ?run=ID&n=번호 를 붙여야 이 현황판에 나타난다.
      * clientSends=false 이면 보내는 쪽이 서버 안 클라이언트라서, 'sent' 사건이 올 때 토큰을 만든다.
      */
-    begin({ title, count, sender = '브라우저', clientSends = true }) {
+    begin({ title, count, sender = '브라우저', clientSends = true, pool = EVENT_LOOP }) {
       if (this.busy) throw new Error('다른 실험이 아직 진행 중입니다. 끝난 뒤에 눌러 주세요');
       this.busy = true;
       this.lockButtons(true);
+      this.pool = pool;
       this.reset();
       this.run = Math.random().toString(36).slice(2, 8);
       this.count = count;
@@ -192,9 +196,11 @@ const Factory = (() => {
       if (this.finished || run !== this.run) return;   // 이전 실험의 시계는 멈춤
       this.$('.fclock').textContent = this.elapsed().toFixed(2) + '초';
       // 멈춘 이벤트 루프는 몇 초째 멈춰 있는지 계속 갱신
+      const many = this.$('.threads').classList.contains('many');
       this.threads.forEach(t => {
-        if (t.state === 'blocked') t.el.querySelector('.tstate').textContent =
-          `#${t.holder} 때문에 ${((performance.now() - t.since) / 1000).toFixed(1)}초 동안 멈춤 · 다른 요청을 못 받음`;
+        if (t.state !== 'blocked') return;
+        const time = ((performance.now() - t.since) / 1000).toFixed(1) + '초';
+        t.el.querySelector('.tstate').textContent = many ? `#${t.holder} ${time} 멈춤` : `#${t.holder} 때문에 ${time} 동안 멈춤 · 다른 요청을 못 받음`;
       });
       this.updateSentHint();
       this.drawTimeline(this.elapsed());
@@ -258,7 +264,7 @@ const Factory = (() => {
         hint.textContent = '현황판 방송이 연결되지 않아 서버가 읽었는지 알 수 없음';
         hint.style.color = '';
       } else if (blocked) {
-        hint.textContent = `${waiting}개가 기다리는 중 · 이벤트 루프가 멈춰서 읽지 못함`;
+        hint.textContent = `${waiting}개가 기다리는 중 · ${this.pool.name}가 멈춰서 읽지 못함`;
         hint.style.color = 'var(--block)';
       } else {
         hint.textContent = `${waiting}개가 읽히기를 기다리는 중`;
@@ -270,7 +276,9 @@ const Factory = (() => {
       const el = document.createElement('div');
       el.className = 'thr' + (ghost ? ' ghost' : '');
       el.innerHTML = `<span class="tcount"></span><span class="lamp"></span><span class="tname">${esc(label)}</span><div class="tstate">${ghost ? '아직 받은 요청 없음' : '쉬는 중'}</div>`;
-      this.$('.threads').appendChild(el);
+      const box = this.$('.threads');
+      box.appendChild(el);
+      box.classList.toggle('many', box.children.length > 4);      // 많으면 카드를 한 줄로 줄인다
       return el;
     }
 
@@ -339,7 +347,7 @@ const Factory = (() => {
           chip.textContent = '#' + n;
           c.chips.appendChild(chip);
           this.move(n, 'sent', 'recv', c.name);
-          if (isLoop(ev.thread)) {
+          if (isReceiver(ev.thread)) {
             const t = this.thread(ev.thread);
             t.count++;
             t.el.querySelector('.tcount').textContent = `요청 ${t.count}개`;
@@ -350,14 +358,14 @@ const Factory = (() => {
         }
 
         case 'blocking':
-          if (isLoop(ev.thread)) {
+          if (isReceiver(ev.thread)) {
             const t = this.thread(ev.thread);
             clearTimeout(t.timer);
             t.holder = n;
             t.since = performance.now();
             this.setThread(t, 'blocked', `#${n} 때문에 멈춤`);
             this.move(n, 'block', 'block', who);
-            this.log(`#${n} <b>${esc(who)}</b>${iga(who)} 1초 동안 멈춤 · 이 스레드가 맡은 다른 요청도 기다림`, 'red');
+            this.log(`#${n} <b>${esc(who)}</b>${iga(who)} 1초 동안 멈춤 · ${this.pool.others}`, 'red');
           } else {
             this.move(n, 'offl', 'offl', who);
             this.log(`#${n} <b>${esc(who)}</b>${iga(who)} 대신 1초 멈춤 · 이벤트 루프는 다른 요청을 받음`, 'violet');
@@ -365,7 +373,7 @@ const Factory = (() => {
           break;
 
         case 'blocking-done':
-          if (isLoop(ev.thread)) {
+          if (isReceiver(ev.thread)) {
             const t = this.thread(ev.thread);
             if (t.holder === n) {
               t.holder = null;
@@ -379,7 +387,7 @@ const Factory = (() => {
 
         case 'waiting':
           this.move(n, 'wait', 'wait', '1초 타이머');
-          if (isLoop(ev.thread)) this.flash(this.thread(ev.thread), `#${n} 타이머만 등록`);
+          if (isReceiver(ev.thread)) this.flash(this.thread(ev.thread), `#${n} 타이머만 등록`);
           this.log(`#${n} <b>${esc(who)}</b>${iga(who)} 1초 타이머만 등록하고 바로 다음 요청을 받음`, 'amber');
           break;
 
@@ -416,7 +424,7 @@ const Factory = (() => {
       switch (ev.stage) {
         case 'sent': row.sent = now; break;
         case 'received': row.received = now; row.loop = ev.thread; row.port = ev.clientPort; next('recv'); break;
-        case 'blocking': row.worker = ev.thread; next(isLoop(ev.thread) ? 'block' : 'offl'); break;
+        case 'blocking': row.worker = ev.thread; next(isReceiver(ev.thread) ? 'block' : 'offl'); break;
         case 'waiting': next('wait'); break;
         case 'resumed': row.worker = ev.thread; next('recv'); break;
         case 'blocking-done': next('recv'); break;
@@ -431,8 +439,8 @@ const Factory = (() => {
       if (!W) return;
       this.now = now;
       const LEFT = 84, RIGHT = 14, ROW = 20, TOP = 22, GAP = 14;
-      const loops = [...this.threads.keys()].sort();
-      while (loops.length < 2) loops.push(null);
+      const loops = [...this.threads.keys()].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+      while (loops.length < this.pool.size) loops.push(null);
       const count = this.count || 0;
       const HGT = TOP + count * ROW + GAP + loops.length * ROW + 6;
       const dpr = window.devicePixelRatio || 1;
@@ -497,7 +505,7 @@ const Factory = (() => {
       loops.forEach((name, k) => {
         const y = TOP + count * ROW + GAP + k * ROW;
         g.fillStyle = color('muted');
-        g.fillText(name ? short(name) : '쉬는 루프', 4, y + ROW / 2);
+        g.fillText(name ? short(name) : '쉬는 스레드', 4, y + ROW / 2);
         g.fillStyle = color('surface-2');
         g.fillRect(x(0), y + 3, x(now) - x(0), ROW - 6);
         if (!name) return;
@@ -581,7 +589,7 @@ const Factory = (() => {
         case 'unread':
           if (by.length) return `${loop} 스레드가 ${by.join(', ')} 때문에 멈춰 있어 이 요청을 읽지 못했다.`;
           return long ? '이 시간에 이벤트 루프는 멈춰 있지 않았다. 브라우저가 늦게 보냈는지는 네트워크 바의 "보내기 전 대기"에서 확인한다.' : '브라우저가 보낸 요청이 서버에 도착해 읽히기까지의 시간이다.';
-        case 'block': return `${short(part.thread)} 스레드가 멈춰 있다. 이 스레드가 맡은 다른 요청도 기다린다.`;
+        case 'block': return `${short(part.thread)} 스레드가 멈춰 있다. ${this.pool.others}.`;
         case 'wait': return '타이머만 등록해 두었다. 멈춰 있는 스레드가 없다.';
         case 'offl': return `${short(part.thread)} 스레드가 대신 멈춰 있다. 이벤트 루프는 다른 요청을 받는다.`;
         case 'late':
@@ -617,7 +625,7 @@ const Factory = (() => {
       }
 
       const name = v.loops[k - v.count];
-      if (!name) return { title: '쉬는 이벤트 루프', rows: [], notes: ['이번 실험에서 요청을 하나도 받지 않았다.'] };
+      if (!name) return { title: '쉬는 ' + this.pool.name, rows: [], notes: ['이번 실험에서 요청을 하나도 받지 않았다.'] };
       const list = [];
       this.rows.forEach(row => row.segs.forEach(s => {
         if (s.thread === name && s.kind !== 'wait') list.push({ n: row.n, kind: s.kind, from: s.from, to: s.to ?? this.now });
@@ -628,7 +636,7 @@ const Factory = (() => {
       const rows = [['받은 요청', this.threads.get(name).count + '개'], ['멈춰 있던 시간', Tip.time(total), total ? 'block' : null, false]];
       if (on) rows.push([`#${on.n} ${on.kind === 'block' ? '때문에 멈춤' : '처리'}`, span(on), on.kind === 'block' ? 'block' : 'done', true]);
       return {
-        title: `이벤트 루프 ${short(name)}`,
+        title: `${this.pool.name} ${short(name)}`,
         rows,
         notes: [on && on.kind === 'block' ? '이 시간 동안 이 스레드가 맡은 다른 요청은 읽히지 않는다.'
           : on ? '요청을 받거나 응답을 만드는 짧은 작업이다.' : sec == null ? (total ? '멈춰 있는 동안에는 다른 요청을 받지 못했다.' : '한 번도 멈추지 않았다.') : '이때는 할 일이 없어 쉬고 있었다. 새 요청이 오면 바로 받을 수 있다.'],
@@ -658,7 +666,7 @@ const Factory = (() => {
       [...this.rows.values()].sort((a, b) => a.n - b.n).forEach(row => {
         const conn = this.conns.get(row.port);
         const end = endOf(row);
-        Lab.record(box, ['요청', '연결', '이벤트 루프', '실행 스레드', '서버가 읽기까지', '응답까지', '결과'], [
+        Lab.record(box, ['요청', '연결', this.pool.name, '실행 스레드', '서버가 읽기까지', '응답까지', '결과'], [
           '#' + row.n, conn ? conn.name.replace('연결 ', '') : '-', row.loop ? short(row.loop) : '-', row.worker ? short(row.worker) : '-',
           row.received == null ? '-' : sec(Math.max(0, row.received - row.sent)), end == null ? '-' : sec(end - row.sent),
           row.failed ? '실패' : end == null ? '미완료' : '완료']);
@@ -701,14 +709,14 @@ const Factory = (() => {
       };
       // 끝까지 한 번도 쓰이지 않은 이벤트 루프는 유휴로 표시 (한쪽만 바빴다는 것이 한눈에 보이게)
       this.ghosts.forEach(g => {
-        g.querySelector('.tname').textContent = '다른 이벤트 루프';
+        g.querySelector('.tname').textContent = '다른 ' + this.pool.name;
         g.querySelector('.tstate').textContent = heard ? '실험 내내 쉬었음 · 받은 요청 0개' : '알 수 없음';
       });
       const threadText = Object.entries(perThread).map(([k, v]) => `${k} ${v}개`).join(', ') || '없음';
       const box = this.$('.fsum');
       box.style.display = 'block';
       box.textContent = `전체 ${total.toFixed(1)}초 · ` + (heard
-        ? `프로토콜 ${summary.protocol} · 연결 ${summary.connections}개 · 이벤트 루프별 받은 요청: ${threadText}`
+        ? `프로토콜 ${summary.protocol} · 연결 ${summary.connections}개 · ${this.pool.name}별 받은 요청: ${threadText}`
         : status.cls === 'on' ? '서버가 받은 요청 없음'
         : '현황판 방송을 받지 못해 연결과 이벤트 루프는 알 수 없음')
         + (extra ? '\n' + extra : '');
@@ -748,8 +756,8 @@ const Factory = (() => {
    * 서버 안의 클라이언트가 요청 count개를 보내는 실험. 브라우저는 url을 한 번만 부른다.
    * url의 응답에는 elapsedMs가 있어야 한다. note(응답)은 요약에 덧붙일 말
    */
-  async function remote(board, { title, url, count, sender, note }) {
-    const run = board.begin({ title, count, sender, clientSends: false });
+  async function remote(board, { title, url, count, sender, note, pool }) {
+    const run = board.begin({ title, count, sender, pool, clientSends: false });
     try {
       const res = await fetch(`${url}${url.includes('?') ? '&' : '?'}run=${run}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`HTTP ${res.status} (서버 로그 확인)`);
@@ -784,12 +792,12 @@ const Factory = (() => {
   /**
    * 실험 버튼 하나를 실행하고 결과를 out 칸의 표에 남긴다. 도는 동안 버튼은 현황판이 잠근다.
    * sender를 주면 서버가 요청을 보내는 실험(remote), 없으면 브라우저가 보내는 실험(burst)이다.
-   * url은 Promise여도 된다. record를 주면 실행 기록 표 대신 그 함수로 남긴다
+   * pool은 요청을 받는 스레드가 이벤트 루프가 아닐 때만 준다. url은 Promise여도 된다. record를 주면 실행 기록 표 대신 그 함수로 남긴다
    */
-  async function run(btn, { out, title, url, count, sender, note, record = history }) {
+  async function run(btn, { out, title, url, count, sender, note, pool, record = history }) {
     page.mount(btn.closest('section').querySelector('.board-slot'));
     try {
-      const request = { title, url: await url, count, sender, note };
+      const request = { title, url: await url, count, sender, note, pool };
       const { failed, summary, body } = await (sender ? remote : burst)(page, request);
       record($(out), title, summary, failed[0], body);
     } catch (e) {

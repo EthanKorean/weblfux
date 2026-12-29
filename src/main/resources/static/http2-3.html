@@ -24,7 +24,7 @@
 <section id="prep"></section>
 
 <section id="exp3">
-  <h2>실험 3. HTTP/2에서 이벤트 루프가 멈추면</h2>
+  <h2>실험 3. HTTP/2에서 블로킹이 미치는 영향</h2>
   <p class="need"><b>먼저 알아야 할 것</b> <a href="/webflux-2.html#binding">연결 배정 (WebFlux 2단계)</a> · <a href="/#network-guide">실험 보는 방법</a></p>
   <ul><li>이벤트 루프를 1초 멈추는 요청(<code>Thread.sleep(1000)</code>) 6개를 동시에 보낸다.</li><li>확인할 것: 이벤트 루프 2개가 일을 나눠 하는지, 하나만 일하는지</li></ul>
   <table>
@@ -50,7 +50,7 @@ HTTP/2     루프 1 [#1][#2][#3][#4][#5][#6] → 6초
 </section>
 
 <section id="exp4">
-  <h2>실험 4. 이벤트 루프를 멈추지 않으면</h2>
+  <h2>실험 4. HTTP/2에서 논블로킹으로 처리하기</h2>
   <p class="need"><b>먼저 알아야 할 것</b> <a href="/webflux-6.html#exp6">boundedElastic (WebFlux 6단계)</a></p>
   <ul><li>실험 3과 똑같이 HTTP/2 연결 하나로 요청 6개를 보낸다.</li><li>이번에는 논블로킹 코드와, 블로킹 코드를 <code>boundedElastic</code> 스레드로 넘긴 코드를 실행한다.</li><li>예상 시간: 둘 다 1초</li></ul>
   <button class="h2" onclick="compare(this, 'h2', 'non-blocking', 6)">논블로킹 6개 (Mono.delay)</button>

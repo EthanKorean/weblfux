@@ -26,7 +26,7 @@
 </table>
 
 <section id="exp5">
-  <h2>실험 5. Mono는 어느 스레드에서 실행되나</h2>
+  <h2>실험 5. Mono를 실행하는 스레드</h2>
   <ul><li>스레드를 바꾸는 연산자가 없으면 요청을 받은 이벤트 루프가 끝까지 실행한다.</li><li>그래서 요청을 받은 스레드(<code>receivedBy</code>)와 결과를 만든 스레드(<code>finishedBy</code>)가 같다.</li><li><code>Mono.delay</code>처럼 타이머를 쓰는 연산자는 <code>parallel-N</code> 스레드에서 이어진다 (실험 1).</li></ul>
   <button onclick="runMono(this)">실행</button>
   <div id="out-mono"></div>
@@ -40,7 +40,7 @@
 </section>
 
 <section id="exp6">
-  <h2>실험 6. 블로킹 코드를 꼭 써야 할 때 (boundedElastic)</h2>
+  <h2>실험 6. 블로킹 코드를 다른 스레드로 옮기기 (boundedElastic)</h2>
   <p class="need"><b>먼저 알아야 할 것</b> <a href="/webflux-2.html#exp1">실험 1 (이벤트 루프가 멈출 때)</a> · <a href="/#network-guide">실험 보는 방법</a></p>
   <ul><li>JDBC만 지원하는 DB처럼 블로킹 코드를 피할 수 없는 경우가 있다.</li><li>이때는 <code>subscribeOn(Schedulers.boundedElastic())</code>으로 그 코드를 다른 스레드에서 실행한다.</li><li>이유: 멈추더라도 이벤트 루프가 아닌 스레드가 멈추게 하기 위해서다.</li></ul>
   <pre class="code">// 실험 1과 같은 코드

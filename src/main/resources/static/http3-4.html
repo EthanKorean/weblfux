@@ -55,7 +55,7 @@
   <tr><th>CPU 사용량 비교</th><td>재전송과 순서 맞추기를 운영체제 대신 프로그램이 처리해 CPU를 더 쓸 수 있다.</td></tr>
 </table>
 
-<h3>어디에서 HTTP/3를 켜나</h3>
+<h3>HTTP/3를 켜는 위치</h3>
 <ul><li>보통은 WebFlux가 아니라 앞에 있는 CDN이나 Nginx에서 켠다.<ul><li>패킷이 자주 사라지는 구간은 사용자와 CDN 사이이기 때문이다.</li><li>CDN과 WebFlux 사이는 안정적이라 HTTP/1.1이나 HTTP/2로도 충분하다.</li></ul></li><li>WebFlux에서 직접 켜는 것은 앞에 프록시가 없을 때 고려한다.<ul><li>Spring Boot 3.5에는 HTTP/3 설정이 없다. Reactor Netty를 직접 설정하고 라이브러리를 추가해야 한다.</li></ul></li></ul><table>
   <tr><th>상황</th><th>HTTP/3 효과</th></tr>
   <tr><th>휴대폰 사용자가 많음</th><td>크다. 패킷이 자주 사라지고 네트워크가 바뀐다.</td></tr>

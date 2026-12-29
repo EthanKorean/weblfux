@@ -16,15 +16,17 @@
 <nav class="menu" id="menu"></nav>
 <h1><small>Spring MVC, Node.js, HTTP 버전과의 관계</small></h1>
 
-<h2>1. WebFlux와 Spring MVC 중 고르기</h2>
+<h2>1. 만들 프로그램에 맞는 기술 고르기</h2>
 <table>
-  <tr><th>서버가 하는 일</th><th>알맞은 것</th><th>이유</th></tr>
-  <tr><th>외부 API를 많이 호출</th><td>WebFlux</td><td>기다리는 요청이 많아도 스레드가 늘지 않는다.</td></tr>
-  <tr><th>채팅, 알림처럼 연결을 오래 유지</th><td>WebFlux</td><td>연결을 유지하는 것과 데이터를 보내는 것이 모두 논블로킹이다. Spring MVC도 <code>SseEmitter</code>로 할 수 있지만, 보내는 동안 스레드가 멈춘다.</td></tr>
-  <tr><th>JPA로 조회하고 저장</th><td>Spring MVC</td><td>JPA는 스레드를 멈춘다. WebFlux의 효과를 얻으려면 DB 코드까지 새로 써야 한다.</td></tr>
-  <tr><th>이미지 변환처럼 CPU로 계산</th><td>Spring MVC</td><td>기다리는 시간이 없어 논블로킹으로 얻는 것이 없다.</td></tr>
-  <tr><th>동시 요청이 적음</th><td>Spring MVC</td><td>스레드가 부족하지 않으므로 코드가 단순한 쪽이 낫다.</td></tr>
+  <tr><th>만들 프로그램</th><th>알맞은 기술</th><th>이유</th></tr>
+  <tr><th>API 게이트웨이, 여러 API의 결과를 모아 주는 서버</th><td>WebFlux</td><td>대부분의 시간을 다른 서버의 응답을 기다리는 데 쓴다. 기다리는 요청이 많아도 스레드가 늘지 않는다.</td></tr>
+  <tr><th>채팅, 실시간 알림, 시세 화면</th><td>WebFlux, Node.js</td><td>많은 연결을 오래 유지하면서 데이터를 조금씩 보낸다. Spring MVC도 <code>SseEmitter</code>로 할 수 있지만, 보내는 동안 스레드가 멈춘다.</td></tr>
+  <tr><th>게시판, 관리자 화면, 사내 업무 시스템</th><td>Spring MVC</td><td>JPA로 조회하고 저장하는 일이 대부분이고, 동시 요청이 많지 않다. 코드가 단순한 쪽이 유리하다.</td></tr>
+  <tr><th>Spring MVC로 운영 중이고 동시 요청이 늘어난 서비스</th><td>Spring MVC + 가상 스레드</td><td>코드를 거의 바꾸지 않고 스레드 부족을 해결할 수 있다.</td></tr>
+  <tr><th>화면과 서버를 모두 JavaScript로 만드는 서비스</th><td>Node.js</td><td>한 언어로 개발하고, 화면과 서버가 코드를 함께 쓸 수 있다.</td></tr>
+  <tr><th>이미지 변환, 통계 계산</th><td>Spring MVC</td><td>응답을 기다리는 시간보다 CPU로 계산하는 시간이 길다. 논블로킹으로 얻는 이점이 없다.</td></tr>
 </table>
+<ul><li>WebFlux를 선택했다면 DB와 외부 API를 호출하는 코드도 논블로킹이어야 한다.<ul><li>JPA를 그대로 쓰면 스레드가 멈추므로 WebFlux의 장점이 사라진다.</li></ul></li></ul>
 <h3>WebFlux를 써도 달라지지 않는 것</h3>
 <ul><li>요청 하나가 걸리는 시간은 거의 같다. DB가 1초 걸리면 둘 다 1초다.</li><li>달라지는 것은 같은 수의 스레드로 동시에 처리할 수 있는 요청 수다.</li></ul>
 <h3>가상 스레드</h3>

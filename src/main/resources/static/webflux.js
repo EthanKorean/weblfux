@@ -32,8 +32,8 @@ function toTable(btn, path, outId, headers, rows) {
   });
 }
 
-const runMono = btn => toTable(btn, 'mono', 'out-mono', ['receivedBy', 'finishedBy', '스레드가 바뀌었나'],
-  r => [[r.receivedBy, r.finishedBy, r.receivedBy === r.finishedBy ? '아니오' : '예']]);
+const runMono = btn => toTable(btn, 'mono', 'out-mono', ['receivedBy', 'finishedBy', '스레드 변경'],
+  r => [[r.receivedBy, r.finishedBy, r.receivedBy === r.finishedBy ? '바뀌지 않음' : '바뀜']]);
 
 const runText = (btn, path, outId) => show(btn, path, outId, res => res.text());
 

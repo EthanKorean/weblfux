@@ -22,7 +22,7 @@
     <h3>기존과 차이</h3><ul><li>MVC: <code>User find(id)</code>는 결과가 나온 뒤 반환한다.</li><li>WebFlux: <code>Mono&lt;User&gt; find(id)</code>는 결과가 나오기 전에 반환한다.</li></ul><details class="help"><summary>예시</summary><ul><li>회원 한 명 조회: <code>Mono&lt;User&gt;</code></li><li>주문 목록 조회: <code>Flux&lt;Order&gt;</code></li></ul></details><details class="help"><summary>목록: Flux&lt;User&gt;와 Mono&lt;List&lt;User&gt;&gt;의 차이</summary><ul><li><code>Flux&lt;User&gt;</code>: User가 준비되는 대로 하나씩 나온다.<ul><li>보통의 목록 조회에 쓴다.</li></ul></li><li><code>Mono&lt;List&lt;User&gt;&gt;</code>: 모두 모일 때까지 기다렸다가 List 하나가 나온다.<ul><li>전체 건수처럼 목록 전체가 있어야 계산할 수 있을 때 쓴다.</li><li><code>flux.collectList()</code>로 만든다.</li></ul></li><li>JSON으로 응답하면 최종 내용은 둘 다 같은 배열이다.<ul><li>0.5초마다 1건씩 4건을 만들어 측정했다.</li><li><code>Flux</code>: 0.5초부터 0.5초마다 1건씩 나갔다.</li><li><code>Mono&lt;List&gt;</code>: 2초에 4건이 한꺼번에 나갔다.</li></ul></li><li>브라우저의 <code>response.json()</code>은 배열이 끝날 때까지 기다린다.<ul><li>도착하는 대로 화면에 표시하려면 SSE처럼 나눠 읽을 수 있는 형식으로 보낸다 (실험 3).</li></ul></li></ul></details>
 
 <section id="exp2">
-  <h2>실험 2. Mono는 구독해야 실행된다</h2>
+  <h2>실험 2. Mono의 실행 시점</h2>
   <ul><li><code>Mono</code>를 만드는 것은 실행할 내용을 적어 두는 것뿐이다. 아직 실행되지 않는다.</li><li><code>subscribe()</code>를 호출해야 실행된다. 이것을 구독이라고 한다.</li><li><code>fromSupplier</code>로 만든 Mono는 구독할 때마다 처음부터 다시 실행된다.</li></ul>
   <pre class="code">Mono&lt;Integer&gt; mono = Mono.fromSupplier(count::incrementAndGet);
 Mono&lt;Integer&gt; twice = mono.then(mono);   // 아직 실행 안 됨. 실행하면 mono를 두 번 구독함
@@ -54,7 +54,7 @@ Mono&lt;Order&gt; create(Order o) {
   <div id="out-flux"></div>
   <h3>네트워크 바에서 확인할 것</h3>
   <ul><li>요청은 1개다. 응답 하나를 끊지 않고 5건을 이어서 보내기 때문이다.</li><li>"서버 응답 대기"는 약 0.5초, "받기"는 약 2초다.</li><li>"상태"는 -로 나온다. 5건을 다 받은 뒤 화면이 연결을 직접 닫아서, 브라우저가 상태 코드를 알려 주지 않는다.</li><li>F12의 Network에서 <code>flux</code> 요청을 누르고 EventStream을 열면 0.5초마다 한 줄씩 늘어난다.</li></ul>
-  <details class="help"><summary>예시: 언제 쓰나</summary><ul><li>진행률 알림</li><li>로그 스트리밍</li><li>시세 갱신</li><li>이 화면의 요청 현황판</li></ul></details>
+  <details class="help"><summary>예시: 사용하는 곳</summary><ul><li>진행률 알림</li><li>로그 스트리밍</li><li>시세 갱신</li><li>이 화면의 요청 현황판</li></ul></details>
 </section>
 
 <script src="/webflux.js"></script>

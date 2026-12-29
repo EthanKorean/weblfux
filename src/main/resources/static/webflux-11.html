@@ -21,7 +21,7 @@
     .contextWrite(ctx -&gt; ctx.put("userId", "kim"))   // 이 줄보다 위에 있는 코드에서 꺼낼 수 있다</pre><ul><li>Spring Security는 WebFlux에서 로그인 정보를 이 방식으로 전달한다.<ul><li><code>ReactiveSecurityContextHolder.getContext()</code>로 꺼낸다.</li></ul></li></ul>
 
 <section id="exp10">
-  <h2>실험 10. 스레드가 바뀐 뒤에도 값을 읽을 수 있나</h2>
+  <h2>실험 10. ThreadLocal과 Context 비교</h2>
   <ul><li>같은 값 <code>kim</code>을 <code>ThreadLocal</code>과 <code>Context</code>에 넣는다.</li><li>타이머로 잠깐 기다려 스레드가 바뀐 뒤에 두 값을 읽는다.</li></ul>
   <button onclick="carry(this)">실행</button>
   <div id="out-context"></div>

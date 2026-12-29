@@ -131,7 +131,7 @@
 
   const startOf = g => Math.min(...g.rows.map(r => r.e.startTime));
 
-  function rowOf(r, t0, span) {
+  function rowOf(r, g, t0, span) {
     const p = phases(r.e);
     const tr = el('tr', 'req');
     // 상태가 0이어도 응답을 받기 시작했으면 실패가 아니다. SSE는 다 받은 뒤 화면이 연결을 닫아 0이 된다
@@ -154,7 +154,7 @@
     track.tabIndex = 0;
     track.setAttribute('role', 'img');
     track.setAttribute('aria-label', cells[0] + ' 시간 막대. 전체 ' + cells[cells.length - 1]);
-    tips.set(track, part => tipOf(r, t0, part));
+    tips.set(track, part => tipOf(r, g, t0, part));
     let left = r.e.startTime - t0;
     (p ? [['queue', p.queue], ['wait', p.wait], ['recv', p.recv]] : [['none', r.e.responseEnd - r.e.startTime]]).forEach(([cls, ms]) => {
       const bar = track.appendChild(el('i', cls));
@@ -169,8 +169,12 @@
   // 막대나 줄 → 툴팁 내용을 만드는 함수
   const tips = new WeakMap();
 
+  /** r을 보내기 직전에, 같은 서버로 이미 나가서 아직 끝나지 않은 요청 수 */
+  const sameTime = (r, g) => g.rows.filter(x => x !== r && new URL(x.e.name).host === new URL(r.e.name).host
+    && x.e.requestStart > 0 && x.e.requestStart < r.e.requestStart - 50 && x.e.responseEnd > r.e.startTime + 100).length;
+
   /** 막대 하나의 상세 시간. part는 마우스가 가리키는 구간(queue, wait, recv) */
-  function tipOf(r, t0, part) {
+  function tipOf(r, g, t0, part) {
     const e = r.e;
     const p = phases(e);
     const title = labelOf(r);
@@ -196,8 +200,10 @@
     if (longest === 'queue') {
       notes.push(idle > 100 && e.nextHopProtocol === 'http/1.1'
         ? 'HTTP/1.1은 서버당 연결이 최대 6개라, 빈 연결이 생길 때까지 브라우저 안에서 기다렸다.'
-        : idle > 100 && connect === 0
+        : idle > 100 && sameTime(r, g) >= 100
         ? '연결 하나로 동시에 보낼 수 있는 요청 수(크롬은 100개)를 넘어, 앞 요청이 끝날 때까지 브라우저 안에서 기다렸다.'
+        : idle > 100 && connect === 0
+        ? '다른 요청이 연결을 맺는 동안 기다렸거나, 브라우저가 바빠서 늦게 보냈다. 연결을 맺은 시간은 같은 실험의 다른 막대에서 확인한다.'
         : '브라우저가 요청을 만들고 연결을 준비한 시간이다. 서버는 아직 이 요청을 모른다.');
     } else if (longest === 'wait') {
       notes.push('요청을 보낸 뒤 서버의 첫 응답을 기다린 시간이다.');
@@ -260,7 +266,7 @@
       const head = ui.body.appendChild(el('tr', 'grp')).appendChild(el('th', '', titleOf(g)));
       head.colSpan = COLS.length;
       head.scope = 'rowgroup';
-      g.rows.forEach(r => ui.body.appendChild(rowOf(r, t0, Math.max(1, g.end - t0))));
+      g.rows.forEach(r => ui.body.appendChild(rowOf(r, g, t0, Math.max(1, g.end - t0))));
     });
   }
 

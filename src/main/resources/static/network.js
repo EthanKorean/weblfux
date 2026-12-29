@@ -1,15 +1,14 @@
 // 네트워크 바: 개발자도구의 네트워크 탭처럼, 브라우저가 잰 요청별 시간을 화면 아래에 보여 준다.
 //
 // - 시간·상태·프로토콜: 브라우저의 Resource Timing 값 그대로 (PerformanceObserver)
-// - 연결: 브라우저가 알려 주지 않는다. 현황판 방송의 clientPort(서버가 본 클라이언트 포트)를 run·n으로 맞춘다
-// - 헤더와 바디: fetch를 감싸 응답을 복사해 둔다. 요청 헤더는 서버가 받은 값을 응답 헤더로 돌려준다 (RequestHeadersFilter)
+// - 헤더와 바디: fetch를 감싸 응답을 복사해 둔다
+// - 연결과 요청 헤더: 브라우저가 알려 주지 않는다. 서버가 본 값을 응답 헤더로 돌려받는다 (SeenByServerFilter)
 // - 대상: /api/ 요청. 화면이 스스로 보내는 요청(서버 정보, 준비 점검)은 주소에 ?check를 붙여 뺀다
-// factory.js가 방송을 'monitor' 이벤트로 넘겨준다. 모양은 common.css의 .netbar
+// 모양은 common.css의 .netbar
 (() => {
   const MAX_ROWS = 400;              // HTTP/2 실험 5의 세 실행(100+101+150개)을 함께 볼 수 있는 수
   const GAP = 1000;                 // 꼬리표(run, batch)가 없는 같은 요청은 1초 안에 이어지면 한 실험으로 묶는다
-  const groups = [];                // {key, name, rows}, 오래된 것부터
-  const ports = new Map();          // 'run/n' → 서버가 본 클라이언트 포트
+  const groups = [];                // {key, path, rows, end}, 오래된 것부터
   let fresh = 0;                    // 접혀 있는 동안 새로 끝난 요청 수
   let ui = null;
   let drawing = false;
@@ -21,25 +20,31 @@
   };
 
   // ── 0. 헤더와 바디 ───────────────────────────────────────
-  const ECHO = 'x-study-request-headers';   // 서버가 받은 요청 헤더를 담은 응답 헤더
+  const SEEN = 'x-study-seen-by-server';     // 서버가 본 연결 번호와 요청 헤더를 담은 응답 헤더
   const MAX_BODY = 900;                      // 툴팁에 보여 줄 바디 글자 수
   const sent = [];                           // 보냈지만 아직 표의 줄과 짝을 맞추지 않은 요청 {url, at, ...}
 
+  // 표에 나오는 요청인가. ?check는 실험이 아닌 요청
+  const isLab = url => url.pathname.startsWith('/api/') && !url.searchParams.has('check');
+
   const realFetch = window.fetch;
-  window.fetch = (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : input, location.href);
+  window.fetch = (input, init = {}) => {
+    const url = new URL(input, location.href);
     const answer = realFetch(input, init);
-    if (!url.pathname.startsWith('/api/') || url.searchParams.has('check')) return answer;
-    const io = { url: url.href, at: performance.now(), method: (init && init.method) || input.method || 'GET', reqBody: init && init.body };
+    if (!isLab(url)) return answer;
+    const io = { url: url.href, at: performance.now(), method: init.method || 'GET', reqBody: init.body };
     sent.push(io);
     if (sent.length > MAX_ROWS) sent.shift();
     answer.then(async res => {
       io.status = `${res.status} ${res.statusText}`.trim();
-      io.resHeaders = [...res.headers].filter(([name]) => name !== ECHO);
-      try { io.reqHeaders = Object.entries(JSON.parse(decodeURIComponent(res.headers.get(ECHO)))); } catch (e) { /* 없으면 툴팁에 알린다 */ }
-      const body = await res.clone().text();
-      io.size = body.length;
-      io.resBody = pretty(body);
+      io.resHeaders = [...res.headers].filter(([name]) => name !== SEEN);
+      try {
+        const seen = JSON.parse(decodeURIComponent(res.headers.get(SEEN)));
+        io.clientPort = seen.clientPort;
+        io.reqHeaders = Object.entries(seen.headers);
+      } catch (e) { /* 없으면 표에는 -, 툴팁에는 안내 글이 나온다 */ }
+      if (!sent.includes(io)) draw();      // 이미 표에 있는 줄이면 연결 번호를 채운다
+      io.resBody = pretty(await res.clone().text());
     }).catch(() => { /* 실패는 부른 쪽이 처리한다 */ });
     return answer;
   };
@@ -59,17 +64,19 @@
     return io;
   }
 
+  const labelOf = (r, method) => [r.n && '#' + r.n, method, r.path].filter(Boolean).join(' ');
+
   /** 줄 하나의 헤더와 바디 */
   function headersOf(r) {
     const io = r.io;
-    const title = (r.n ? `#${r.n} ` : '') + (io ? io.method + ' ' : '') + r.path + (io && io.status ? ' → ' + io.status : '');
-    if (!io) return { title, notes: ['헤더와 바디를 볼 수 없는 요청이다.', 'SSE를 받는 EventSource는 헤더를 화면 코드에 알려 주지 않는다.'] };
+    if (!io) return { title: labelOf(r), notes: ['헤더와 바디를 볼 수 없는 요청이다.', 'SSE를 받는 EventSource는 헤더를 화면 코드에 알려 주지 않는다.'] };
+    const title = labelOf(r, io.method) + (io.status ? ' → ' + io.status : '');
     if (!io.resHeaders) return { title, notes: ['응답을 받지 못해 헤더와 바디가 없다.'] };
     return { title, parts: [
-      { title: '요청 헤더 (서버가 받은 값)', pairs: io.reqHeaders, note: io.reqHeaders ? '' : '서버가 알려 주지 않았다.' },
-      { title: '응답 헤더', pairs: io.resHeaders },
-      { title: '요청 바디', text: io.reqBody ? pretty(String(io.reqBody)) : null, note: io.reqBody ? '' : `없음 (${io.method} 요청)` },
-      { title: '응답 바디', text: io.resBody || null, note: io.resBody ? '' : io.size === 0 ? '없음' : '받는 중' },
+      { title: '요청 헤더 (서버가 받은 값)', pairs: io.reqHeaders, empty: '서버가 알려 주지 않았다.' },
+      { title: '응답 헤더', pairs: io.resHeaders, empty: '없음' },
+      { title: '요청 바디', text: io.reqBody && pretty(String(io.reqBody)), empty: `없음 (${io.method} 요청)` },
+      { title: '응답 바디', text: io.resBody, empty: io.resBody === '' ? '없음' : '받는 중' },
     ] };
   }
 
@@ -84,10 +91,9 @@
   // ── 1. 모으기 ───────────────────────────────────────────
   function add(e) {
     const url = new URL(e.name);
-    if (!url.pathname.startsWith('/api/') || url.searchParams.has('check')) return;
-    const run = url.searchParams.get('run');
+    if (!isLab(url)) return;
     const n = url.searchParams.get('n');
-    const id = run || url.searchParams.get('batch');      // batch: 현황판 없이 여러 개를 보내는 실험의 실행 번호
+    const id = url.searchParams.get('run') || url.searchParams.get('batch');      // batch: 현황판 없이 여러 개를 보내는 실험의 실행 번호
     const last = groups[groups.length - 1];
     let g = id
       ? groups.find(x => x.key === id)
@@ -96,7 +102,7 @@
       g = { key: id || url.host + url.pathname, path: url.pathname, rows: [], end: 0 };
       groups.push(g);
     }
-    g.rows.push({ e, run, n, path: url.pathname, port: url.port, io: takeSent(e) });
+    g.rows.push({ e, n, path: url.pathname, io: takeSent(e) });
     g.rows.sort((a, b) => a.n && b.n ? a.n - b.n : a.e.startTime - b.e.startTime);
     g.end = Math.max(g.end, e.responseEnd);
     while (groups.length > 1 && groups.reduce((s, x) => s + x.rows.length, 0) > MAX_ROWS) groups.shift();
@@ -127,23 +133,22 @@
 
   function rowOf(r, t0, span) {
     const p = phases(r.e);
-    const tr = el('tr');
+    const tr = el('tr', 'req');
     // 상태가 0이어도 응답을 받기 시작했으면 실패가 아니다. SSE는 다 받은 뒤 화면이 연결을 닫아 0이 된다
     const status = r.e.responseStatus;
     const failed = status === 0 && !r.e.responseStart;
     const cells = [
-      (r.n ? `#${r.n} ` : '') + r.path,
+      labelOf(r),
       status || (failed ? '응답 없음' : '-'),
       r.e.nextHopProtocol ? Lab.protoName(r.e.nextHopProtocol) : '-',
-      (r.n && ports.get(r.run + '/' + r.n)) || '-',
+      (r.io && r.io.clientPort) || '-',
       ...(p ? [sec(p.queue), sec(p.wait), sec(p.recv)] : ['측정 불가', '측정 불가', '측정 불가']),
       sec(r.e.responseEnd - r.e.startTime),
     ];
     cells.forEach((c, k) => tr.appendChild(el('td', k > 3 ? 'num' : '', c)));
-    if (failed || status >= 400) tr.className = 'bad';
+    if (failed || status >= 400) tr.classList.add('bad');
     // 줄(시간 막대 제외)에는 헤더와 바디, 시간 막대에는 구간별 시간을 띄운다. 키보드로는 첫 칸에서 연다
     tr.cells[0].tabIndex = 0;
-    tr.classList.add('req');
     tips.set(tr, () => headersOf(r));
     const track = el('div', 'track');
     track.tabIndex = 0;
@@ -168,7 +173,7 @@
   function tipOf(r, t0, part) {
     const e = r.e;
     const p = phases(e);
-    const title = (r.n ? `#${r.n} ` : '') + r.path;
+    const title = labelOf(r);
     const rows = [['보낸 시각', '실험 시작 후 ' + sec(e.startTime - t0)]];
     const total = e.responseEnd - e.startTime;
     if (!p) {
@@ -203,29 +208,37 @@
     return { title, rows, notes };
   }
 
+  const HOST = '.track, tr.req';        // 툴팁이 뜨는 곳. 막대 위에서는 막대가 먼저다
+
   function bindTips(body) {
-    const trackOf = e => e.target.closest && e.target.closest('.track, tr.req');   // 막대가 먼저, 아니면 줄
+    const hostOf = e => e.target.closest && e.target.closest(HOST);
+    let shown = null;      // 지금 띄운 구간
     const point = e => {
-      const track = trackOf(e);
-      if (track) Tip.show(e.clientX, e.clientY, tips.get(track)(e.target.tagName === 'I' ? e.target.className : null), track);
+      const host = hostOf(e);
+      if (!host) return;
+      const part = e.target.tagName === 'I' ? e.target.className : null;
+      if (Tip.owns(host) && part === shown) return Tip.move(e.clientX, e.clientY);   // 내용이 같으면 위치만 옮긴다
+      shown = part;
+      Tip.show(e.clientX, e.clientY, tips.get(host)(part), host);
     };
     body.addEventListener('pointermove', point);
     body.addEventListener('pointerdown', point);
     body.addEventListener('pointerout', e => {
-      const track = trackOf(e);
-      if (track && e.pointerType !== 'touch' && !track.contains(e.relatedTarget) && Tip.owns(track)) Tip.hide();
+      const host = hostOf(e);
+      if (host && e.pointerType !== 'touch' && !host.contains(e.relatedTarget) && Tip.owns(host)) Tip.hide();
     });
     body.addEventListener('focusin', e => {
-      const track = trackOf(e);
-      if (!track || !e.target.matches(':focus-visible')) return;
+      const host = hostOf(e);
+      if (!host || !e.target.matches(':focus-visible')) return;
       // 화면 밖 막대로 옮기면 표가 스크롤되면서 툴팁이 닫히므로, 스크롤이 끝난 다음에 띄운다
       setTimeout(() => {
         if (document.activeElement !== e.target) return;
-        const b = track.getBoundingClientRect();
-        Tip.show(b.left + 20, b.bottom - 6, tips.get(track)(null), track);
+        const b = host.getBoundingClientRect();
+        shown = null;
+        Tip.show(b.left + 20, b.bottom - 6, tips.get(host)(null), host);
       }, 80);
     });
-    body.addEventListener('focusout', e => { const track = trackOf(e); if (track && Tip.owns(track)) Tip.hide(); });
+    body.addEventListener('focusout', e => { const host = hostOf(e); if (host && Tip.owns(host)) Tip.hide(); });
   }
 
   const titleOf = g => `${g.path} × ${g.rows.length} · 전체 ${sec(g.end - startOf(g))}`;
@@ -240,7 +253,7 @@
     ui.empty.hidden = !!last;
     ui.table.hidden = !last;
     if (!isOpen()) return;
-    if ([...ui.body.querySelectorAll('.track, tr.req')].some(t => Tip.owns(t))) Tip.hide();   // 표를 다시 그리면 막대가 바뀐다
+    if ([...ui.body.querySelectorAll(HOST)].some(t => Tip.owns(t))) Tip.hide();   // 표를 다시 그리면 막대가 바뀐다
     ui.body.textContent = '';
     [...groups].reverse().forEach(g => {      // 방금 실행한 실험이 맨 위
       const t0 = startOf(g);
@@ -310,7 +323,7 @@
     let height = setHeight(Number(store.get('height')) || 280);
     const save = () => store.set('height', height);
     ui.toggle.addEventListener('click', () => setOpen(!isOpen()));
-    $('.clear').addEventListener('click', () => { groups.length = 0; ports.clear(); fresh = 0; render(); });
+    $('.clear').addEventListener('click', () => { groups.length = 0; fresh = 0; render(); });
     root.addEventListener('keydown', e => {
       if (e.key === 'Escape' && isOpen()) { setOpen(false); ui.toggle.focus(); }
     });
@@ -335,15 +348,6 @@
     new ResizeObserver(() => document.documentElement.style.setProperty('--net-h', root.offsetHeight + 'px')).observe(root);
     setOpen(store.get('open') === '1');
   }
-
-  document.addEventListener('monitor', e => {
-    const ev = e.detail;
-    if (ev.stage !== 'received' || !ev.clientPort) return;
-    ports.set(ev.run + '/' + ev.n, String(ev.clientPort));
-    if (ports.size > 1000) ports.delete(ports.keys().next().value);
-    // 방송이 응답보다 늦게 와서 이미 표에 있는 요청이면 연결 번호를 채운다
-    if (groups.some(g => g.key === ev.run && g.rows.some(r => r.n === String(ev.n)))) draw();
-  });
 
   new PerformanceObserver(list => list.getEntries().forEach(add)).observe({ type: 'resource', buffered: true });
   document.addEventListener('DOMContentLoaded', build);

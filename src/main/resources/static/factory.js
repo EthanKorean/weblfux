@@ -29,7 +29,6 @@ const Factory = (() => {
       let ev;
       try { ev = JSON.parse(e.data); } catch (err) { return; }
       boards.forEach(b => b.onEvent(ev));
-      document.dispatchEvent(new CustomEvent('monitor', { detail: ev }));   // 네트워크 바(network.js)가 연결 번호를 얻는다
     };
   }).catch(() => setStatus('서버 정보를 받지 못함', 'err'));
 
@@ -98,7 +97,7 @@ const Factory = (() => {
       <div class="ftable"></div>
     </div>
     <div class="fsum"></div>
-    <ol class="flog"><li>실행 기록 없음</li></ol>`;
+    <ol class="flog"></ol>`;
 
   // ── 3. 현황판 하나 ───────────────────────────────────────
   class Board {

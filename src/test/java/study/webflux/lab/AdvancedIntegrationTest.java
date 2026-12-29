@@ -14,9 +14,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.web.reactive.function.client.WebClient;
-import study.webflux.monitor.RequestHeadersFilter;
+import study.webflux.monitor.SeenByServerFilter;
 
-/** WebFlux 5단계(심화) 화면이 말하는 내용을 실제 서버로 확인합니다. */
+/** WebFlux 심화(8~11단계) 화면이 말하는 내용을 실제 서버로 확인합니다. */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {"study.tls.enabled=false", "study.monitor.port=0"})
 class AdvancedIntegrationTest {
 
@@ -83,13 +83,13 @@ class AdvancedIntegrationTest {
         assertThat(r.context()).isEqualTo("kim");
     }
 
-    // 네트워크 바 툴팁
+    // 네트워크 바
     @Test
-    void 받은_요청_헤더를_돌려주되_쿠키_값은_숨긴다() {
-        String header = client.get().uri("/context").header("X-Test", "1+1").header("Cookie", "id=secret")
+    void 서버가_본_연결과_헤더를_돌려주되_비밀_값은_숨긴다() {
+        String header = client.get().uri("/context").header("X-Test", "1+1").header("Cookie", "id=hidden1").header("X-Api-Key", "hidden2")
                 .retrieve().toBodilessEntity().block(Duration.ofSeconds(5))
-                .getHeaders().getFirst(RequestHeadersFilter.HEADER);
+                .getHeaders().getFirst(SeenByServerFilter.HEADER);
         String json = URLDecoder.decode(header, StandardCharsets.UTF_8);
-        assertThat(json).contains("X-Test").contains("1+1").contains("(값 숨김)").doesNotContain("secret");
+        assertThat(json).containsPattern("\"clientPort\":[1-9]").contains("X-Test").contains("1+1").contains("X-Api-Key").contains("(값 숨김)").doesNotContain("hidden");
     }
 }

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebFlux</title>
+<link rel="stylesheet" href="/common.css">
+<script src="/nav.js"></script>
+<script src="/tooltip.js"></script>
+<script src="/factory.js"></script>
+<script src="/network.js"></script>
+<script src="/diagram.js"></script>
+<script src="/code.js"></script>
+</head>
+<body data-page="practice" data-step="1">
+<nav class="menu" id="menu"></nav>
+<h1><small>주문을 저장하고 재고를 줄이는 API</small></h1>
+
+<ul><li>④ 실전에서는 주문 API 하나를 만들면서 실무에 필요한 내용을 차례로 다룬다.</li><li>코드는 이 프로젝트의 <code>study.webflux.order</code>에 있고, 실제로 실행된다.</li></ul>
+<h2>1. R2DBC로 저장하고 조회하기</h2>
+<ul><li>JPA를 쓰면 DB 응답을 기다리는 동안 이벤트 루프가 멈추고, 다른 요청도 함께 기다린다.</li><li>R2DBC는 DB 응답을 기다리는 동안 스레드를 멈추지 않는 DB 연결 방식이다.</li><li>Repository를 만드는 방법은 JPA와 비슷하다. 차이는 <a href="/webflux-5.html">WebFlux 5단계</a>에 정리되어 있다.</li></ul>
+<pre class="code">@Table("orders")
+public record Order(@Id Long id, String product, int quantity) {}
+
+public interface OrderRepository extends ReactiveCrudRepository&lt;Order, Long&gt; {}</pre>
+<ul><li><code>id</code>가 <code>null</code>인 객체를 <code>save()</code>에 넘기면 INSERT, 값이 있으면 UPDATE를 실행한다.</li><li>테이블은 <code>schema.sql</code>로 만든다. H2 같은 메모리 DB에서는 서버를 켤 때 자동으로 실행된다.</li></ul>
+<details class="help"><summary>참고: 이 프로젝트가 사용하는 DB</summary><ul><li>설치가 필요 없는 메모리 DB(H2)를 쓴다. 서버를 다시 켜면 데이터가 처음 상태로 돌아간다.</li><li>H2는 서버와 같은 프로그램 안에서 실행되므로 네트워크로 통신하지 않는다. 논블로킹의 성능을 재는 용도로는 알맞지 않다.</li><li>실무에서는 PostgreSQL 같은 별도의 DB를 쓴다. 이때 함께 바꿀 것은 세 가지다.<ul><li>드라이버: <code>r2dbc-postgresql</code></li><li>접속 주소: <code>spring.r2dbc.url</code></li><li><code>schema.sql</code>의 문법과 실행 설정. 실행 설정은 <a href="/webflux-5.html">WebFlux 5단계</a>에 있다.</li></ul></li></ul></details>
+
+<h2>2. 트랜잭션</h2>
+<ul><li>주문 저장과 재고 감소는 함께 성공하거나 함께 취소되어야 한다.</li><li>Spring MVC와 똑같이 <code>@Transactional</code>을 붙인다.</li></ul>
+<pre class="code">@Transactional
+public Mono&lt;Order&gt; place(NewOrder request) {
+    return orders.save(new Order(null, request.product(), request.quantity()))
+            .flatMap(saved -&gt; stock.decrease(request.product(), request.quantity())
+                    .flatMap(rows -&gt; rows == 1
+                            ? Mono.just(saved)
+                            : failure(request.product())));
+}
+
+// 재고를 줄이지 못한 이유를 예외로 알린다
+private Mono&lt;Order&gt; failure(String product) {
+    return stock.exists(product).flatMap(exists -&gt; Mono.error(exists
+            ? new OutOfStockException(product)
+            : new UnknownProductException(product)));
+}</pre>
+<table>
+  <tr><th></th><th>기존: Spring MVC</th><th>WebFlux</th></tr>
+  <tr><th>트랜잭션 정보를 보관하는 곳</th><td>스레드 (<code>ThreadLocal</code>)</td><td>구독 (Reactor의 <code>Context</code>)</td></tr>
+  <tr><th>취소되는 조건</th><td>메서드가 예외를 던짐</td><td>반환한 <code>Mono</code>가 오류로 끝남</td></tr>
+</table>
+<ul><li>둘 다 기본 설정에서는 <code>RuntimeException</code>과 <code>Error</code>일 때만 취소한다. 다른 예외에서도 취소하려면 <code>rollbackFor</code>를 정한다.</li><li>모든 DB 작업을 하나의 <code>Mono</code>로 이어서 반환해야 한다.<ul><li>중간에 따로 <code>subscribe()</code>를 호출한 작업은 트랜잭션에 포함되지 않는다.</li></ul></li><li>트랜잭션 안에서는 외부 API를 호출하지 않는 것이 좋다.<ul><li>응답을 기다리는 동안 DB 연결 하나를 계속 차지한다.</li></ul></li></ul>
+
+<section id="exp1">
+  <h2>실험 1. 트랜잭션이 있을 때와 없을 때</h2>
+  <ul><li>재고가 0개인 "한정판 마우스"를 주문한다.</li><li>주문을 먼저 저장하고 재고를 줄이므로, 두 번째 작업에서 실패한다.</li><li>확인할 것: 실패한 주문이 DB에 남는지</li></ul>
+  <table><tr><th></th><th>예상 결과</th></tr><tr><th>트랜잭션 있음</th><td>주문이 남지 않는다.</td></tr><tr><th>트랜잭션 없음</th><td>주문이 1개 남는다.</td></tr></table>
+  <button onclick="transaction(this, 'on', '트랜잭션 있음')">트랜잭션 있음</button>
+  <button onclick="transaction(this, 'off', '트랜잭션 없음')">트랜잭션 없음</button>
+  <button class="sub" onclick="clearOut('out-tx')">지우기</button>
+  <div id="out-tx"></div>
+  <h3>분석</h3>
+  <ul><li>두 경우 모두 사용자는 "재고가 부족합니다"라는 같은 오류를 받는다.</li><li>트랜잭션이 없으면 재고는 줄지 않았는데 주문만 남는다. 응답만 보고는 알 수 없는 오류다.</li><li>코드의 차이는 <code>@Transactional</code> 한 줄이다.</li></ul>
+</section>
+
+<h2>3. DB 연결 풀</h2>
+<ul><li>동시에 실행할 수 있는 DB 작업 수는 연결 풀의 크기로 정해진다. 기본값은 10개다.</li><li>서버 수 × 풀 크기가 DB의 최대 연결 수를 넘지 않게 정한다.</li></ul>
+<pre class="code">spring.r2dbc.pool.max-size=20
+# 빈 연결을 기다릴 최대 시간. 정하지 않으면 계속 기다린다
+spring.r2dbc.pool.max-acquire-time=2s</pre>
+
+<script src="/practice.js"></script>
+</body>
+</html>

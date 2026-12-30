@@ -2,12 +2,7 @@
 // 컨트롤러의 값과 같아야 함: flux().take(5), 동시 요청 6개
 const FLUX_COUNT = 5;
 
-// /api/ 아래를 호출하고, 성공이 아니면 어떤 요청이 몇 번으로 실패했는지 에러로 던짐
-async function get(path) {
-  const res = await fetch('/api/' + path, { cache: 'no-store' });
-  if (!res.ok) throw new Error(`/api/${path} → HTTP ${res.status}`);
-  return res;
-}
+const get = path => Lab.request('/api/' + path);
 
 // 요청한 뒤 결과를 칸에 표시. format은 응답을 글자로 바꾸는 함수
 function show(btn, path, outId, format) {
@@ -21,16 +16,7 @@ function show(btn, path, outId, format) {
   });
 }
 
-/** 요청한 뒤 rows(응답)이 돌려준 줄들을 표에 남긴다 */
-function toTable(btn, path, outId, headers, rows) {
-  return Lab.locked(btn, async () => {
-    try {
-      rows(await (await get(path)).json()).forEach(cells => Lab.record($(outId), headers, cells));
-    } catch (e) {
-      Lab.record($(outId), headers, ['요청 실패', e.message, ...headers.slice(2).map(() => '-')]);
-    }
-  });
-}
+const toTable = (btn, path, ...rest) => Lab.toTable(btn, '/api/' + path, ...rest);
 
 const runMono = btn => toTable(btn, 'mono', 'out-mono', ['receivedBy', 'finishedBy', '스레드 변경'],
   r => [[r.receivedBy, r.finishedBy, r.receivedBy === r.finishedBy ? '바뀌지 않음' : '바뀜']]);

@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebFlux</title>
+<link rel="stylesheet" href="/common.css">
+<script src="/nav.js"></script>
+<script src="/tooltip.js"></script>
+<script src="/factory.js"></script>
+<script src="/network.js"></script>
+<script src="/diagram.js"></script>
+<script src="/code.js"></script>
+</head>
+<body data-page="practice" data-step="3">
+<nav class="menu" id="menu"></nav>
+<h1><small>제한 시간과 오류 응답</small></h1>
+
+<h2>1. 제한 시간</h2>
+<ul><li>상대 서버가 응답하지 않으면 요청이 끝나지 않고 계속 쌓인다. 그래서 기다릴 시간을 정한다.</li><li>제한 시간은 단계마다 따로 정한다.</li></ul>
+<table>
+  <tr><th>단계</th><th>설정</th><th>정하지 않았을 때</th></tr>
+  <tr><th>풀에서 빈 연결을 기다림</th><td><code>pendingAcquireTimeout</code></td><td>45초</td></tr>
+  <tr><th>상대 서버와 연결을 맺음</th><td><code>CONNECT_TIMEOUT_MILLIS</code></td><td>30초</td></tr>
+  <tr><th>요청을 보낸 뒤 응답을 기다림</th><td><code>responseTimeout</code></td><td><b>제한 없음</b></td></tr>
+</table>
+<pre class="code">HttpClient http = HttpClient.create(pool)
+        .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 1000)
+        .responseTimeout(Duration.ofSeconds(2));</pre>
+<ul><li><code>responseTimeout</code>은 기본값이 없으므로 반드시 정한다.<ul><li>데이터가 오지 않는 시간을 잰다. 데이터가 조금씩 계속 오면 정한 시간을 넘겨도 실패하지 않는다.</li></ul></li><li>전체 시간은 연산자 <code>timeout()</code>으로 제한한다. 연결을 기다리는 시간까지 모두 합쳐서 잰다. 사용법은 <a href="/webflux-10.html">WebFlux 10단계</a>에 있다.</li></ul>
+
+<h2>2. 오류 응답 처리</h2>
+<ul><li>상대 서버가 4xx나 5xx로 응답하면 <code>retrieve()</code>는 <code>WebClientResponseException</code>을 발생시킨다.</li><li><code>onStatus</code>로 상태 코드마다 의미가 분명한 예외로 바꾼다.</li></ul>
+<pre class="code">webClient.get().uri("/deliveries/{id}", orderId)
+        .retrieve()
+        .onStatus(status -&gt; status.value() == 404,
+                response -&gt; Mono.error(new DeliveryNotFoundException()))
+        .onStatus(HttpStatusCode::is5xxServerError,
+                response -&gt; Mono.error(new DeliveryFailedException()))
+        .bodyToMono(String.class)
+        .onErrorResume(DeliveryNotFoundException.class, e -&gt; Mono.just("배송 정보 없음"))
+        .onErrorResume(e -&gt; Mono.just("배송 조회 실패"));</pre>
+<table>
+  <tr><th>오류</th><th>다시 시도</th><th>이유</th></tr>
+  <tr><th>4xx</th><td>하지 않음</td><td>요청이 잘못되었으므로 다시 보내도 결과가 같다. 요청이 너무 많다는 429는 예외로, 시간을 두고 다시 보낸다.</td></tr>
+  <tr><th>5xx, 연결 실패</th><td>조회 요청만</td><td>잠시 뒤에는 성공할 수 있다.</td></tr>
+  <tr><th>응답 시간 초과</th><td>조회 요청만</td><td>상대 서버가 이미 처리했을 수 있다. 결제를 다시 보내면 두 번 결제될 수 있다.</td></tr>
+</table>
+<ul><li><code>retryWhen</code>은 기본적으로 모든 오류를 다시 시도한다. <code>filter</code>로 다시 시도할 오류만 고른다.</li></ul>
+<pre class="code">// onStatus로 예외를 바꾼 뒤, onErrorResume보다 앞에 둔다
+.retryWhen(Retry.backoff(3, Duration.ofMillis(100))
+        .filter(e -&gt; e instanceof DeliveryFailedException        // 5xx
+                || e instanceof WebClientRequestException))      // 연결 실패, 응답 시간 초과</pre>
+
+<section id="exp3">
+  <h2>실험 3. 외부 API가 실패하는 네 가지 경우</h2>
+  <ul><li>응답 제한 시간을 0.5초로 정하고 배송 API를 호출한다.</li><li>확인할 것: 발생한 예외와 사용자에게 보여 줄 결과</li></ul>
+  <button onclick="outbound(this, 'slow', '1초 뒤에 응답')">1초 뒤에 응답</button>
+  <button onclick="outbound(this, '404', '404 응답')">404 응답</button>
+  <button onclick="outbound(this, '500', '500 응답')">500 응답</button>
+  <button onclick="outbound(this, 'refused', '서버가 꺼져 있음')">서버가 꺼져 있음</button>
+  <button class="sub" onclick="clearOut('out-outbound')">지우기</button>
+  <div id="out-outbound"></div>
+  <h3>분석</h3>
+  <ul><li>1초 뒤에 응답: 0.5초에 <code>ReadTimeoutException</code>이 발생한다. 응답을 끝까지 기다리지 않는다.</li><li>404: 정상적인 상황일 수 있으므로 "배송 정보 없음"으로 구분한다.</li><li>500: 상대 서버의 문제이므로 404와 다른 예외로 바꾼다. 조회 요청이면 다시 시도할 수 있다.</li><li>서버가 꺼져 있음: 연결이 바로 거절되어 거의 즉시 실패한다.</li><li><code>WebClientRequestException</code>은 요청을 보내지 못했거나 응답을 받지 못했다는 뜻이다. 자세한 이유는 안에 든 원인 예외에서 확인한다.</li></ul>
+</section>
+
+<script src="/practice.js"></script>
+</body>
+</html>

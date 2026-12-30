@@ -15,9 +15,18 @@ repositories {
 
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-webflux'
-    // 실험 0의 비교용 Spring MVC 서버(study.mvc). 이 앱 자체는 WebFlux로 실행한다 (StudyApplication)
+    // ④ 실전: 주문 API (study.webflux.order). DB는 설치가 필요 없는 메모리 DB(H2)를 쓴다
+    implementation 'org.springframework.boot:spring-boot-starter-data-r2dbc'
+    implementation 'org.springframework.boot:spring-boot-starter-validation'
+    runtimeOnly 'io.r2dbc:r2dbc-h2'
+    // ④ 실전: 지표 조회, 스레드가 바뀌어도 로그에 요청 번호 남기기
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    implementation 'io.micrometer:context-propagation'
+    // 실험 0의 비교용 Spring MVC 서버(study.mvc).
+    // 이 앱 자체는 WebFlux로 실행한다 (StudyApplication)
     implementation 'org.springframework.boot:spring-boot-starter-web'
-    // HTTP/3(QUIC) 실험용. Reactor Netty가 이 라이브러리가 있으면 HTTP/3를 켤 수 있음 (OS별 네이티브 QUIC 포함)
+    // HTTP/3(QUIC) 실험용. 이 라이브러리가 있으면 Reactor Netty가 HTTP/3를 켤 수 있음
+    // (OS별 네이티브 QUIC 포함)
     implementation 'io.netty.incubator:netty-incubator-codec-http3:0.0.30.Final'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'io.projectreactor:reactor-test'

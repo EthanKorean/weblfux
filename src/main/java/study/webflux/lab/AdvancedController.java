@@ -147,7 +147,7 @@ public class AdvancedController {
         return (System.nanoTime() - startNanos) / 1_000_000;
     }
 
-    static ResponseStatusException notFound(String name) {
+    public static ResponseStatusException notFound(String name) {
         return new ResponseStatusException(HttpStatus.NOT_FOUND, "없는 실험: " + name);
     }
 }

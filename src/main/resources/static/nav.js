@@ -1,13 +1,14 @@
 // 모든 페이지 공용: 상단 메뉴, 포트 정보, HTTPS 준비 점검.
-// 페이지는 <body data-page="webflux|http2|http3"> 와 <nav class="menu" id="menu"></nav> 를 둔다.
+// 페이지는 <body data-page="webflux|http2|http3|practice"> 와 <nav class="menu" id="menu"></nav> 를 둔다.
 const $ = id => document.getElementById(id);
 function clearOut(id) { $(id).textContent = ''; }
 
 const Lab = (() => {
   // 주제마다 단계별 페이지로 나뉜다. 페이지는 <body data-page="주제" data-step="번호">
-  // [주소, 이름, 묶음 이름]. 묶음 이름을 적으면 메뉴에서 그 단계 위에 표시한다
+  // server: 이 주제를 여는 서버. main은 기본 서버(HTTP/1.1), h2는 HTTPS 서버(HTTP/2)
+  // steps: [주소, 이름, 묶음 이름]. 묶음 이름을 적으면 메뉴에서 그 단계 위에 표시한다
   const TOPICS = {
-    webflux: ['WebFlux',
+    webflux: { name: 'WebFlux', menu: '① WebFlux (HTTP/1.1)', server: 'main', steps: [
       ['/', '왜 필요할까'],
       ['/webflux-2.html', '이벤트 루프'],
       ['/webflux-3.html', 'Mono와 Flux'],
@@ -18,11 +19,33 @@ const Lab = (() => {
       ['/webflux-8.html', '동시에 실행할 개수', '심화'],
       ['/webflux-9.html', '백프레셔'],
       ['/webflux-10.html', '시간 제한과 재시도'],
-      ['/webflux-11.html', '요청 정보 전달과 테스트']],
-    http2: ['HTTP/2', ['/http2.html', '왜 필요할까'], ['/http2-2.html', '연결 맺기'], ['/http2-3.html', 'WebFlux에서 쓸 때'], ['/http2-4.html', '심화']],
-    http3: ['HTTP/3', ['/http3.html', '왜 필요할까'], ['/http3-2.html', '연결 맺기'], ['/http3-3.html', 'WebFlux에서 쓸 때'], ['/http3-4.html', '심화']],
+      ['/webflux-11.html', '요청 정보 전달과 테스트'],
+    ] },
+    http2: { name: 'HTTP/2', menu: '② HTTP/2', server: 'h2', steps: [
+      ['/http2.html', '왜 필요할까'],
+      ['/http2-2.html', '연결 맺기'],
+      ['/http2-3.html', 'WebFlux에서 쓸 때'],
+      ['/http2-4.html', '심화'],
+    ] },
+    http3: { name: 'HTTP/3', menu: '③ HTTP/3', server: 'h2', steps: [
+      ['/http3.html', '왜 필요할까'],
+      ['/http3-2.html', '연결 맺기'],
+      ['/http3-3.html', 'WebFlux에서 쓸 때'],
+      ['/http3-4.html', '심화'],
+    ] },
+    practice: { name: '실전', menu: '④ 실전', server: 'main', steps: [
+      ['/practice.html', 'DB와 트랜잭션', '주문 API'],
+      ['/practice-2.html', '연결 풀'],
+      ['/practice-3.html', '외부 API 오류 처리'],
+      ['/practice-4.html', '입력값 검증과 예외 처리'],
+      ['/practice-5.html', '오류 로그 읽기', '장애 대응'],
+      ['/practice-6.html', '멈춘 이벤트 루프 찾기'],
+      ['/practice-7.html', '부하 테스트와 지표', '운영'],
+      ['/practice-8.html', '요청 추적 로그'],
+      ['/practice-9.html', '보안과 종료'],
+    ] },
   };
-  const topic = () => TOPICS[document.body.dataset.page] || [''];
+  const topic = () => TOPICS[document.body.dataset.page] || { name: '', steps: [] };
   const step = () => Number(document.body.dataset.step) || 0;
 
   // 서버가 알려 주는 포트 정보 (기본 서버, HTTP/2, HTTP/1.1+TLS, HTTP/3, 현황판 방송)
@@ -57,13 +80,23 @@ const Lab = (() => {
   // 이 페이지(HTML 문서)를 가져올 때 쓴 프로토콜
   function pageProtocol() {
     const nav = performance.getEntriesByType('navigation')[0];
-    return protoName(nav && nav.nextHopProtocol);
+    // 브라우저가 저장해 둔 화면을 다시 쓰면 값이 비어 있다
+    return nav && nav.nextHopProtocol ? protoName(nav.nextHopProtocol) : '저장된 화면이라 알 수 없음';
   }
 
-  /** HTTP/2·3 화면(HTTPS)에서 WebFlux 화면으로 가는 링크. 같은 포트로 열면 실험이 HTTP/2로 실행되므로 기본 서버로 보낸다 */
+  /** 지금 화면을 HTTPS 실험 서버에서 받았는가. 기본 서버는 포트 포워딩으로 다른 포트일 수 있다 */
+  function onTlsServer(i) {
+    return !!i && !!i.mainPort && [i.h2Port, i.h1Port].map(String).includes(location.port);
+  }
+
+  /**
+   * HTTPS 실험 서버의 화면에서 기본 서버의 화면으로 가는 링크의 포트를 고친다.
+   * 같은 포트로 열면 실험이 HTTP/2로 실행된다
+   */
   function linkToMain(i) {
-    if (document.body.dataset.page === 'webflux' || !i || !i.mainPort) return;
-    const pages = TOPICS.webflux.slice(1).map(([href]) => href);
+    if (!onTlsServer(i)) return;
+    const pages = Object.values(TOPICS).filter(t => t.server === 'main')
+      .flatMap(t => t.steps.map(([href]) => href));
     document.querySelectorAll('a[href^="/"]').forEach(a => {
       if (pages.includes(a.pathname)) a.href = urlFor('http:', i.mainPort, a.pathname) + a.hash;
     });
@@ -75,16 +108,18 @@ const Lab = (() => {
     const i = await info.catch(() => null);
     linkToMain(i);
     const page = document.body.dataset.page;
-    const h2 = i && i.h2Port;
-    const items = [
-      ['webflux', '① WebFlux (HTTP/1.1)', i && i.mainPort ? urlFor('http:', i.mainPort, '/') : '/'],
-      ['http2', '② HTTP/2', h2 ? urlFor('https:', i.h2Port, '/http2.html') : null],
-      ['http3', '③ HTTP/3', h2 ? urlFor('https:', i.h2Port, '/http3.html') : null],
-    ];
+    // 주제의 1단계 주소. HTTP/2 서버가 꺼져 있으면 null
+    const firstPage = ({ server, steps: [[path]] }) => {
+      if (server === 'h2') return i && i.h2Port ? urlFor('https:', i.h2Port, path) : null;
+      return onTlsServer(i) ? urlFor('http:', i.mainPort, path) : path;
+    };
     const why = (i && i.problem) || 'HTTP/2·3 서버가 꺼져 있습니다';
     el.innerHTML = '<span class="brand">WebFlux</span>'
-      + items.map(([key, label, href]) =>
-        `<a class="${key === page ? 'on' : ''} ${href ? '' : 'off'}" href="${href || '#'}" title="${href ? '' : why}">${label}</a>`).join('')
+      + Object.entries(TOPICS).map(([key, t]) => {
+        const href = firstPage(t);
+        return `<a class="${key === page ? 'on' : ''} ${href ? '' : 'off'}"`
+          + ` href="${href || '#'}" title="${href ? '' : why}">${t.menu}</a>`;
+      }).join('')
       + `<span class="proto">이 화면을 받은 HTTP 버전: <b>${pageProtocol()}</b></span>`;
   }
 
@@ -159,9 +194,29 @@ const Lab = (() => {
     return row;
   }
 
+  /** 요청을 보내 응답을 받는다. 성공이 아니면 어떤 요청이 몇 번으로 실패했는지 에러로 던진다 */
+  async function request(url, init) {
+    const res = await fetch(url, { cache: 'no-store', ...init });
+    if (!res.ok) throw new Error(`${url} → HTTP ${res.status}`);
+    return res;
+  }
+
+  /** 요청한 뒤 rows(응답 본문)이 돌려준 줄들을 표에 남긴다 */
+  function toTable(btn, url, outId, headers, rows, init) {
+    return locked(btn, async () => {
+      try {
+        const body = await (await request(url, init)).json();
+        rows(body).forEach(cells => record($(outId), headers, cells));
+      } catch (e) {
+        const blank = headers.slice(2).map(() => '-');
+        record($(outId), headers, ['요청 실패', e.message, ...blank]);
+      }
+    });
+  }
+
   /** 큰 제목과 탭 제목. 단계 번호와 이름은 TOPICS에만 적는다. 페이지의 h1에는 <small>부제목</small>만 둔다 */
   function renderTitle() {
-    const [name, ...steps] = topic();
+    const { name, steps } = topic();
     document.querySelector('h1').prepend(`${step()}단계. ${steps[step() - 1][1]} `);
     document.title = `WebFlux · ${name === 'WebFlux' ? '' : name + ' '}${step()}단계`;
   }
@@ -173,7 +228,7 @@ const Lab = (() => {
     const nav = document.body.appendChild(document.createElement('nav'));
     nav.className = 'pager';
     nav.setAttribute('aria-label', '이전·다음 단계');
-    const STEPS = topic().slice(1);
+    const STEPS = topic().steps;
     const add = (k, cls, text) => {
       if (!STEPS[k - 1]) return;
       const a = nav.appendChild(document.createElement('a'));
@@ -235,10 +290,10 @@ const Lab = (() => {
     let ul;
     let host = box;          // 목차를 넣을 곳. 단계가 있으면 지금 단계 바로 아래
     if (step()) {
-      box.firstChild.textContent = topic()[0] + ' 단계';
+      box.firstChild.textContent = topic().name + ' 단계';
       const list = box.appendChild(document.createElement('ol'));
       list.className = 'steps';
-      topic().slice(1).forEach(([href, name, part], k) => {
+      topic().steps.forEach(([href, name, part], k) => {
         if (part) {
           const head = list.appendChild(document.createElement('li'));
           head.className = 'group';
@@ -335,5 +390,5 @@ const Lab = (() => {
     renderPager();
     if (prep) prepCheck(prep);
   });
-  return { info, urlFor, protoName, usedProtocol, locked, record };
+  return { info, urlFor, protoName, usedProtocol, locked, record, request, toTable };
 })();

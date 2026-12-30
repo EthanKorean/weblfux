@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebFlux</title>
+<link rel="stylesheet" href="/common.css">
+<script src="/nav.js"></script>
+<script src="/tooltip.js"></script>
+<script src="/factory.js"></script>
+<script src="/network.js"></script>
+<script src="/diagram.js"></script>
+<script src="/code.js"></script>
+</head>
+<body data-page="practice" data-step="4">
+<nav class="menu" id="menu"></nav>
+<h1><small>잘못된 요청에 알맞은 응답 보내기</small></h1>
+
+<h2>1. 입력값 검증</h2>
+<ul><li>Spring MVC와 같은 어노테이션을 쓴다. <code>spring-boot-starter-validation</code>을 추가한다.</li></ul>
+<pre class="code">public record NewOrder(
+        @NotBlank(message = "상품 이름을 입력하세요")
+        @Size(max = 50, message = "상품 이름은 50자까지 입력할 수 있습니다") String product,
+        @Min(value = 1, message = "1개 이상 주문하세요")
+        @Max(value = 100, message = "한 번에 100개까지 주문할 수 있습니다") int quantity) {}
+
+@PostMapping
+@ResponseStatus(HttpStatus.CREATED)
+public Mono&lt;Order&gt; place(@Valid @RequestBody NewOrder request) {
+    return service.place(request);
+}</pre>
+<ul><li>정수 자리에 소수를 보내면 기본 설정에서는 오류 없이 소수점 아래를 버린다. 수량 1.9가 1개로 주문된다.<ul><li>아래 설정을 넣으면 400으로 응답한다.</li></ul></li></ul>
+<pre class="code">spring.jackson.deserialization.accept-float-as-int=false</pre>
+<h2>2. 예외 처리</h2>
+<ul><li><code>@RestControllerAdvice</code>에 예외를 응답으로 바꾸는 코드를 모아 둔다.</li><li>본문은 표준 형식인 <code>ProblemDetail</code>(RFC 9457)을 쓴다.</li></ul>
+<pre class="code">@RestControllerAdvice(assignableTypes = OrderController.class)
+public class OrderErrorHandler {
+
+    // @Valid 검사 실패
+    @ExceptionHandler
+    ProblemDetail invalid(WebExchangeBindException e) {
+        ProblemDetail problem =
+                ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "입력값을 확인하세요");
+        problem.setProperty("fields", e.getFieldErrors().stream()      // 틀린 항목과 이유
+                .collect(Collectors.toMap(FieldError::getField, FieldError::getDefaultMessage,
+                        (first, second) -&gt; first)));
+        return problem;
+    }
+
+    // JSON 형식 오류
+    @ExceptionHandler
+    ProblemDetail unreadable(ServerWebInputException e) {
+        return ProblemDetail.forStatusAndDetail(
+                HttpStatus.BAD_REQUEST, "요청 형식이 올바르지 않습니다");
+    }
+
+    // 지원하지 않는 Content-Type(415)처럼 Spring이 상태 코드를 정한 예외
+    @ExceptionHandler
+    ProblemDetail decidedBySpring(ErrorResponseException e) {
+        return e.getBody();
+    }
+
+    @ExceptionHandler
+    ProblemDetail notFound(OrderNotFoundException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, e.getMessage());
+    }
+
+    @ExceptionHandler
+    ProblemDetail unknownProduct(UnknownProductException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, e.getMessage());
+    }
+
+    @ExceptionHandler
+    ProblemDetail outOfStock(OutOfStockException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, e.getMessage());
+    }
+
+    // 예상하지 못한 오류: 자세한 내용은 로그에만 남긴다
+    @ExceptionHandler
+    ProblemDetail unexpected(Exception e) {
+        log.error("주문 API에서 예상하지 못한 오류", e);
+        return ProblemDetail.forStatusAndDetail(
+                HttpStatus.INTERNAL_SERVER_ERROR, "잠시 후 다시 시도하세요");
+    }
+}</pre>
+<ul><li><code>Exception</code>을 처리하는 메서드를 두면, Spring이 400이나 415로 응답하던 예외까지 500으로 바뀐다. <code>ErrorResponseException</code>을 따로 처리해 원래 상태 코드를 지킨다.</li><li><code>assignableTypes</code>는 이 컨트롤러의 예외만 처리하게 한다. 없으면 모든 컨트롤러에 적용된다.</li></ul>
+<table>
+  <tr><th>상황</th><th>기존: Spring MVC의 예외</th><th>WebFlux의 예외</th></tr>
+  <tr><th><code>@Valid</code> 검사 실패</th><td><code>MethodArgumentNotValidException</code></td><td><code>WebExchangeBindException</code></td></tr>
+  <tr><th>JSON 형식 오류</th><td><code>HttpMessageNotReadableException</code></td><td><code>ServerWebInputException</code></td></tr>
+</table>
+<ul><li>예외 이름이 다르므로, Spring MVC의 예외 처리 코드를 그대로 옮기면 동작하지 않는다.</li><li><code>try-catch</code>로는 <code>Mono</code> 안에서 나중에 발생하는 오류를 잡을 수 없다. <code>onErrorResume</code>이나 <code>@ExceptionHandler</code>를 쓴다.</li></ul>
+
+<h2>3. 조회 결과가 없을 때</h2>
+<ul><li><code>findById</code>는 결과가 없으면 예외가 아니라 빈 <code>Mono</code>를 준다.</li><li>그대로 반환하면 404가 아니라 <b>200과 빈 본문</b>으로 응답한다. <code>switchIfEmpty</code>로 예외를 만든다.</li></ul>
+<pre class="code">public Mono&lt;Order&gt; find(long id) {
+    return orders.findById(id)
+            .switchIfEmpty(Mono.error(() -&gt; new OrderNotFoundException(id)));
+}</pre>
+
+<section id="exp4">
+  <h2>실험 4. 여러 가지 주문 요청 보내기</h2>
+  <ul><li>주문 API에 올바른 요청과 잘못된 요청을 보낸다.</li><li>확인할 것: 상태 코드와 응답 본문</li></ul>
+  <button onclick="order(this, '올바른 주문', { product: '키보드', quantity: 2 })">올바른 주문</button>
+  <button onclick="order(this, '입력값 오류', { product: ' ', quantity: 0 })">입력값 오류</button>
+  <button onclick="order(this, 'JSON 형식 오류', '{&quot;product&quot;:')">JSON 형식 오류</button>
+  <button onclick="order(this, '재고 부족', { product: '한정판 마우스', quantity: 1 })">재고 부족</button>
+  <button onclick="order(this, '없는 상품', { product: '모니터', quantity: 1 })">없는 상품</button>
+  <button onclick="order(this, '소수로 보낸 수량', { product: '키보드', quantity: 1.9 })">소수로 보낸 수량</button>
+  <button onclick="findOrder(this, '없는 주문 조회', 999999)">없는 주문 조회</button>
+  <button class="sub" onclick="clearOut('out-order')">지우기</button>
+  <div id="out-order"></div>
+  <h3>네트워크 바에서 확인할 것</h3>
+  <ul><li>줄에 마우스를 올리면 보낸 요청 바디와 받은 응답 바디를 함께 볼 수 있다.</li></ul>
+  <h3>분석</h3>
+  <ul><li>입력값 오류: 틀린 항목을 <code>fields</code>에 모두 담아 준다. 화면에서 항목마다 안내 문구를 보여 줄 수 있다.</li><li>재고 부족: 요청 형식은 맞지만 지금은 처리할 수 없으므로 400이 아니라 409(Conflict)로 구분한다.</li><li>없는 주문 조회: <code>switchIfEmpty</code>가 빈 결과를 예외로 바꿔서 404로 응답한다.</li></ul>
+</section>
+
+<h2>4. 테스트 코드</h2>
+<ul><li><code>WebTestClient</code>로 상태 코드와 본문을 확인한다.</li></ul>
+<pre class="code">WebTestClient client = WebTestClient.bindToServer()
+        .baseUrl("http://localhost:" + port)      // @LocalServerPort로 받은 포트
+        .build();
+
+client.post().uri("/api/orders")
+        .contentType(MediaType.APPLICATION_JSON)
+        .bodyValue(new NewOrder("한정판 마우스", 1))
+        .exchange()
+        .expectStatus().isEqualTo(HttpStatus.CONFLICT)
+        .expectBody().jsonPath("$.detail").isEqualTo("한정판 마우스의 재고가 부족합니다");</pre>
+<ul><li>이 프로젝트의 테스트는 <code>PracticeIntegrationTest</code>에 있다.</li></ul>
+
+<script src="/practice.js"></script>
+</body>
+</html>

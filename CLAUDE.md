@@ -11,6 +11,7 @@
 - 새 실험을 추가하면 반드시 현황판에 연결한다.
   - 서버: 요청 주소에 `?run=&n=` 꼬리표 → `MonitorFilter`가 received/done 방송, 중간 단계는 컨트롤러에서 `hub.stage(exchange, "blocking" | "blocking-done" | "waiting" | "resumed")`
   - 화면: 실험 칸에 `<div class="board-slot">`, 버튼은 `Factory.run(btn, {out, title, url, count})`. 서버가 요청을 보내는 실험이면 `sender`와 `note`도 넣는다
+- 예외: 응답 내용이나 로그를 비교하는 실험, 요청이 수천 개인 부하 테스트는 표(`Lab.toTable`, `Lab.record`)로 보여 준다.
 - 현황판 방송(SSE)은 **실험용 이벤트 루프와 분리된 전용 스레드 포트**(8001/8004, `ProtocolServers.monitorServer`)로 보낸다. 실험이 이벤트 루프를 멈춰도 현황판이 멈추면 안 된다.
 - 방송은 보조 기능이다. 방송 실패가 실제 요청을 실패시키면 안 된다(`MonitorHub.emit`은 결과를 무시).
 
@@ -34,7 +35,7 @@
 - WebFlux는 논블로킹이 전제다. 블로킹을 대등한 선택지처럼 나란히 두지 않는다.
 - 누가 무엇을 해서 어떻게 되는지 쓴다. "점유", "격리", "반환"처럼 추상 명사로 끊지 않는다.
 - 실험은 **하는 일 → 예상 시간과 계산 → 실행 → 현황판·표 → 네트워크 바에서 확인할 것 → 분석** 순서.
-- 주제(WebFlux, HTTP/2, HTTP/3)마다 단계별 페이지로 나눈다. 뒤쪽 단계는 심화다.
+- 주제(WebFlux, HTTP/2, HTTP/3, 실전)마다 단계별 페이지로 나눈다. 뒤쪽 단계는 심화다.
   - 실험은 그 실험에 필요한 개념 바로 아래에 둔다. 스크롤을 오가며 확인하지 않게 하기 위해서다. 한 페이지에 개념과 실험이 여러 쌍이면 페이지를 나눈다.
   - 다른 단계의 설명이 필요한 실험은 맨 앞에 `<p class="need">`로 링크를 둔다. 설명을 복사하지 않는다.
   - 페이지를 추가하면 `nav.js`의 `TOPICS`에 넣고, `<body data-page="주제" data-step="번호">`를 적는다. 단계 메뉴, 큰 제목, 이전·다음 버튼이 자동으로 생긴다. `<h1>`에는 `<small>부제목</small>`만 둔다.
@@ -44,6 +45,7 @@
 - 순서는 시퀀스 다이어그램, 선택 기준은 플로우차트로 그린다: `diagram.js`의 `DEFS`에 추가하고 `<figure class="dia" data-dia="이름">`.
 - 예제 코드는 `<pre class="code">`로 쓴다. `code.js`가 색을 넣는다. 시간 그림과 실행 결과 칸에는 쓰지 않는다.
 - 요청 결과는 텍스트 출력 대신 표로 남긴다: 현황판 실험은 `Factory.run`이 실행 기록을 자동으로 남기고, 나머지는 `Lab.record`로 표를 만든다.
+- 라이브러리의 기본값은 이 프로젝트가 쓰는 버전에서 확인한다. 공식 문서의 첫 화면은 더 새로운 버전일 수 있다.
 - 화면 설명은 **실제로 돌려서 관찰한 결과**와 맞춘다. 이론값과 다르면 관찰 결과를 기준으로 고친다.
 
 ### 4. 기록 위치를 구분한다
@@ -55,7 +57,9 @@
 ### 5. Java 패키지는 하는 일로 나눈다
 - `lab`: 실험 API 컨트롤러 · `monitor`: 요청 현황판 방송 · `server`: HTTP/2·HTTP/3 서버와 인증서
 - `study.mvc`: 실험 0의 비교용 Spring MVC 서버. WebFlux가 컨트롤러로 등록하지 않게 `study.webflux` 밖에 둔다
-- DB와 업무 로직이 없으므로 `controller/service/repository`로 나누지 않는다.
+- `order`: ④ 실전의 주문 API · `practice`: ④ 실전의 실험 API와 요청 번호
+- 클래스가 많지 않으므로 `controller/service/repository` 패키지로 나누지 않는다.
+- Java, JS, CSS와 화면의 예제 코드는 한 줄이 100열을 넘지 않게 쓴다. 한글은 2칸으로 센다.
 
 ## 환경
 - JDK 25 + Gradle 9.2.1 wrapper. 기본 포트는 8085, 바꾸려면 `--server.port=8000`.

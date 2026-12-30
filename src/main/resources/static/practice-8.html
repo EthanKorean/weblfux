@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebFlux</title>
+<link rel="stylesheet" href="/common.css">
+<script src="/nav.js"></script>
+<script src="/tooltip.js"></script>
+<script src="/factory.js"></script>
+<script src="/network.js"></script>
+<script src="/diagram.js"></script>
+<script src="/code.js"></script>
+</head>
+<body data-page="practice" data-step="8">
+<nav class="menu" id="menu"></nav>
+<h1><small>한 요청이 남긴 로그만 모아 보는 방법</small></h1>
+
+<h2>1. 요청 번호가 필요한 이유</h2>
+<ul><li>이벤트 루프 하나가 여러 요청을 번갈아 처리하므로, 로그도 여러 요청의 것이 섞여 나온다.</li><li>Spring MVC에서는 스레드 이름으로 한 요청의 로그를 모을 수 있지만, WebFlux에서는 한 요청을 여러 스레드가 나눠 처리한다.</li><li>요청마다 번호를 붙이고 모든 로그에 함께 남기면, 번호로 검색해서 한 요청의 로그만 볼 수 있다.</li></ul>
+
+<h2>2. 스레드가 바뀌어도 번호를 유지하는 방법</h2>
+<ul><li>로그에 값을 추가하는 MDC는 <code>ThreadLocal</code>을 쓴다. 스레드가 바뀌면 값이 사라진다.</li><li>번호를 Reactor의 <code>Context</code>에 넣고, 스레드가 바뀔 때마다 MDC로 자동으로 옮기게 한다.</li></ul>
+<pre class="code"># application.properties
+spring.reactor.context-propagation=auto
+logging.pattern.correlation=[%X{requestId:-}] </pre>
+<pre class="code">// ① Context의 requestId를 MDC로 옮기는 방법을 등록한다
+ContextRegistry.getInstance().registerThreadLocalAccessor("requestId",
+        () -&gt; MDC.get("requestId"),
+        id -&gt; MDC.put("requestId", id),
+        () -&gt; MDC.remove("requestId"));
+
+// ② 요청마다 번호를 만들어 Context에 넣는다
+@Bean
+HttpHandlerDecoratorFactory requestIdDecorator() {
+    return handler -&gt; (request, response) -&gt; {
+        String id = "%08x".formatted(ThreadLocalRandom.current().nextInt());
+        response.getHeaders().set("X-Request-Id", id);
+        return handler.handle(request, response)
+                .contextWrite(context -&gt; context.put("requestId", id));
+    };
+}</pre>
+<ul><li><code>io.micrometer:context-propagation</code> 라이브러리가 필요하다.</li><li><code>UUID.randomUUID()</code>는 난수 파일을 읽느라 이벤트 루프를 잠깐 멈출 수 있다. BlockHound를 켜면 오류가 나므로 <code>ThreadLocalRandom</code>을 쓴다.</li><li><code>WebFilter</code>가 아니라 <code>HttpHandlerDecoratorFactory</code>에서 넣는다.<ul><li>처리하지 못한 오류(500)의 로그는 필터 바깥에서 남는다. <code>WebFilter</code>에서 넣은 번호는 그 로그에 나오지 않는다.</li></ul></li><li>번호를 응답 헤더(<code>X-Request-Id</code>)에도 넣으면, 사용자가 알려 준 번호로 로그를 찾을 수 있다.</li><li>서버가 여러 대라면 Micrometer Tracing을 쓴다. 다른 서버를 호출할 때도 번호가 전달된다.</li></ul>
+
+<section id="exp9">
+  <h2>실험 9. 스레드가 바뀐 뒤의 요청 번호</h2>
+  <p class="need"><b>먼저 알아야 할 것</b> <a href="/webflux-11.html#exp10">ThreadLocal과 Context 비교 (WebFlux 실험 10)</a></p>
+  <ul><li>로그를 남기고, 0.1초를 기다린 뒤 다른 스레드에서 로그를 한 번 더 남긴다.</li><li>확인할 것: 두 번째 로그에도 요청 번호가 있는지</li></ul>
+  <button onclick="logging(this)">요청 보내기</button>
+  <button class="sub" onclick="clearOut('out-log')">지우기</button>
+  <div id="out-log"></div>
+  <h3>분석</h3>
+  <ul><li>MDC에만 넣은 값은 스레드가 바뀐 뒤 사라진다.</li><li>Context에 넣은 번호는 스레드가 바뀌어도 그대로 나온다.</li><li>네트워크 바의 응답 헤더 <code>x-request-id</code>에서도 같은 번호를 볼 수 있다.</li><li>이 서버의 로그 파일(<code>logs/webflux-study.log</code>)을 이 번호로 검색하면 두 줄이 나온다.</li></ul>
+</section>
+
+<script src="/practice.js"></script>
+</body>
+</html>

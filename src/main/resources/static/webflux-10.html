@@ -19,7 +19,7 @@
 <h2>1. 시간 제한과 재시도</h2>
 <ul><li>외부 API가 응답하지 않아도 이벤트 루프는 멈추지 않는다.</li><li>하지만 끝나지 않은 요청이 계속 쌓이므로, 기다릴 시간을 정해야 한다.</li></ul><pre class="code">deliveryClient.status(orderId)
     .timeout(Duration.ofSeconds(2))                          // 2초 안에 응답이 없으면 오류
-    .retryWhen(Retry.backoff(3, Duration.ofMillis(100)))     // 최대 3번 다시 시도. 간격을 점점 늘린다
+    .retryWhen(Retry.backoff(3, Duration.ofMillis(100)))   // 최대 3번. 간격을 점점 늘린다
     .onErrorResume(e -&gt; Mono.just("조회 실패"))              // 그래도 안 되면 이 값을 쓴다</pre><ul><li>순서가 중요하다. <code>timeout</code>이 <code>retryWhen</code>보다 위에 있으면 시도마다 2초씩 기다린다.<ul><li>아래에 두면 재시도를 모두 합쳐 2초가 된다.</li></ul></li><li>재시도는 여러 번 실행해도 결과가 같은 요청에만 쓴다.<ul><li>조회는 괜찮다. 결제 요청을 재시도하면 두 번 결제될 수 있다.</li></ul></li></ul>
 
 <section id="exp9">

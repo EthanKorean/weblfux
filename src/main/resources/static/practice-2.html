@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebFlux</title>
+<link rel="stylesheet" href="/common.css">
+<script src="/nav.js"></script>
+<script src="/tooltip.js"></script>
+<script src="/factory.js"></script>
+<script src="/network.js"></script>
+<script src="/diagram.js"></script>
+<script src="/code.js"></script>
+</head>
+<body data-page="practice" data-step="2">
+<nav class="menu" id="menu"></nav>
+<h1><small>외부 API로 동시에 보내는 요청 수 정하기</small></h1>
+
+<h2>1. 연결 풀</h2>
+<ul><li>상대 서버가 느려지면 연결이 모두 사용 중이 되어, 뒤의 요청은 보내지도 못하고 기다린다.</li><li>연결을 새로 맺는 데는 시간이 걸리므로, WebClient는 사용한 연결을 보관했다가 다시 쓴다. 이 보관소가 연결 풀이다.</li><li>풀의 연결이 모두 사용 중이면 다음 요청은 연결이 빌 때까지 기다린다.</li><li>이벤트 루프는 멈추지 않지만, 요청은 그만큼 늦어진다.</li></ul>
+<pre class="code">ConnectionProvider pool = ConnectionProvider.builder("delivery")
+        .maxConnections(100)                               // 동시에 사용할 연결 수
+        .pendingAcquireTimeout(Duration.ofSeconds(2))      // 빈 연결을 기다릴 시간
+        .maxIdleTime(Duration.ofSeconds(20))               // 쉬는 연결을 보관할 시간
+        .build();
+
+WebClient webClient = WebClient.builder()
+        .baseUrl("https://delivery.example.com")
+        .clientConnector(new ReactorClientHttpConnector(HttpClient.create(pool)))
+        .build();</pre>
+<table>
+  <tr><th>설정</th><th>정하지 않았을 때</th><th>정하는 기준</th></tr>
+  <tr><th><code>maxConnections</code></th><td>기본 풀은 서버 주소마다 500개. 풀을 직접 만들면 CPU 코어 수의 2배(최소 16개)</td><td>상대 서버가 감당할 수 있는 동시 요청 수</td></tr>
+  <tr><th><code>pendingAcquireTimeout</code></th><td>45초</td><td>사용자가 기다릴 수 있는 시간보다 짧게</td></tr>
+  <tr><th><code>pendingAcquireMaxCount</code></th><td><code>maxConnections</code>의 2배</td><td>잠깐 몰리는 요청 수. 넘으면 기다리지 않고 바로 <code>PoolAcquirePendingLimitException</code>으로 실패한다.</td></tr>
+  <tr><th><code>maxIdleTime</code></th><td>제한 없음</td><td>상대 서버가 쉬는 연결을 끊는 시간보다 짧게</td></tr>
+</table>
+<ul><li><code>maxIdleTime</code>을 정하지 않으면, 상대 서버가 이미 끊은 연결로 요청을 보내 실패할 수 있다.<ul><li>가끔 <code>Connection prematurely closed</code> 오류가 나온다면 이 설정을 먼저 확인한다.</li></ul></li></ul>
+
+<section id="exp2">
+  <h2>실험 2. 연결 풀의 크기에 따른 차이</h2>
+  <p class="need"><b>먼저 알아야 할 것</b> <a href="/#network-guide">실험 보는 방법</a></p>
+  <ul><li>1초 걸리는 API를 동시에 12번 호출한다.</li><li>확인할 것: 모두 끝날 때까지 걸리는 시간, 실패한 요청 수</li></ul>
+  <table><tr><th>연결 풀</th><th>예상 결과</th><th>계산</th></tr>
+  <tr><th>연결 4개</th><td>3초</td><td>한 번에 4개씩 보낸다. 12 ÷ 4 × 1초</td></tr>
+  <tr><th>연결 12개</th><td>1초</td><td>12개를 한꺼번에 보낸다.</td></tr>
+  <tr><th>연결 4개, 최대 1.5초 대기</th><td>2초, 4개 실패</td><td>마지막 4개는 2초를 기다려야 하므로 1.5초에 포기한다.</td></tr></table>
+  <button onclick="pool(this, '4', '연결 4개')">연결 4개</button>
+  <button onclick="pool(this, '12', '연결 12개')">연결 12개</button>
+  <button onclick="pool(this, '4-timeout', '연결 4개, 최대 1.5초 대기')">연결 4개, 최대 1.5초 대기</button>
+  <button class="sub" onclick="clearOut('out-pool')">지우기</button>
+  <div class="board-slot"></div>
+  <div id="out-pool"></div>
+  <h3>분석</h3>
+  <ul><li>연결 4개: 현황판에서 연결이 4개만 열리고, 같은 연결을 세 번씩 다시 쓴다.</li><li>연결 4개, 최대 1.5초 대기: <code>PoolAcquireTimeoutException</code>이 발생한다.<ul><li>실패한 요청은 상대 서버에 도착하지 않았다. 그래서 현황판의 타임라인에 막대가 없는 요청이 4개 있다.</li><li>상대 서버의 로그에는 아무 기록이 없으므로, 원인은 호출한 쪽에서 찾아야 한다.</li></ul></li><li>응답이 느리다고 풀을 크게 늘리기만 하면, 느려진 상대 서버에 요청이 더 몰린다.</li></ul>
+</section>
+
+<script src="/practice.js"></script>
+</body>
+</html>

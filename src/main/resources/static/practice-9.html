@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebFlux</title>
+<link rel="stylesheet" href="/common.css">
+<script src="/nav.js"></script>
+<script src="/tooltip.js"></script>
+<script src="/factory.js"></script>
+<script src="/network.js"></script>
+<script src="/diagram.js"></script>
+<script src="/code.js"></script>
+</head>
+<body data-page="practice" data-step="9">
+<nav class="menu" id="menu"></nav>
+<h1><small>로그인, 권한, 배포할 때의 종료 방법</small></h1>
+
+<h2>1. 로그인과 권한</h2>
+<ul><li>아래는 로그인 서버가 발급한 JWT 토큰으로 사용자를 확인하는 예제다. WebFlux용 설정 클래스가 따로 있다.</li><li>이 프로젝트에는 적용하지 않았다. 로그인 없이 실험할 수 있어야 하기 때문이다.</li></ul>
+<pre class="code">// build.gradle
+implementation 'org.springframework.boot:spring-boot-starter-security'
+implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'</pre>
+<pre class="code"># application.properties: 토큰을 발급하는 로그인 서버의 주소
+spring.security.oauth2.resourceserver.jwt.issuer-uri=https://login.example.com</pre>
+<pre class="code">@Configuration
+@EnableWebFluxSecurity
+@EnableReactiveMethodSecurity
+class SecurityConfig {
+
+    @Bean
+    SecurityWebFilterChain security(ServerHttpSecurity http) {
+        return http
+                .authorizeExchange(auth -&gt; auth
+                        .pathMatchers("/actuator/health").permitAll()
+                        .pathMatchers("/admin/**").hasAuthority("SCOPE_admin")
+                        .anyExchange().authenticated())
+                .oauth2ResourceServer(oauth2 -&gt; oauth2.jwt(Customizer.withDefaults()))
+                .build();
+    }
+}</pre>
+<ul><li>토큰의 <code>scope</code>에 <code>admin</code>이 있으면 <code>SCOPE_admin</code> 권한이 된다.<ul><li><code>hasRole("ADMIN")</code>은 <code>ROLE_ADMIN</code> 권한을 찾으므로, 이 설정에서는 관리자도 403을 받는다.</li></ul></li></ul>
+<table>
+  <tr><th></th><th>기존: Spring MVC</th><th>WebFlux</th></tr>
+  <tr><th>설정 클래스</th><td><code>HttpSecurity</code>, <code>SecurityFilterChain</code></td><td><code>ServerHttpSecurity</code>, <code>SecurityWebFilterChain</code></td></tr>
+  <tr><th>로그인한 사용자 정보</th><td><code>SecurityContextHolder</code> (스레드에 저장)</td><td><code>ReactiveSecurityContextHolder</code> (Context에 저장)</td></tr>
+  <tr><th>메서드 권한 검사</th><td><code>@EnableMethodSecurity</code></td><td><code>@EnableReactiveMethodSecurity</code></td></tr>
+</table>
+<ul><li>컨트롤러에서는 <code>@AuthenticationPrincipal</code>로 사용자 정보를 받는 것이 간단하다.</li><li>비밀번호 암호화(BCrypt)는 CPU로 오래 계산하는 작업이다. 직접 호출한다면 이벤트 루프가 아닌 스레드에서 실행한다.</li></ul>
+
+<h2>2. 서버를 종료하는 방법</h2>
+<ul><li>새 버전을 배포할 때 처리 중인 요청을 끊지 않으려면, 새 요청은 받지 않고 남은 요청을 끝낸 뒤 종료해야 한다.</li><li>Spring Boot 3.4부터는 기본으로 이렇게 종료한다. 이전 버전은 <code>server.shutdown=graceful</code>을 설정한다.</li></ul>
+<pre class="code"># 처리 중인 요청을 기다릴 최대 시간 (기본값 30초)
+spring.lifecycle.timeout-per-shutdown-phase=30s</pre>
+<ul><li>배포 도구가 서버를 강제로 종료하기까지의 시간은 이 값보다 길어야 한다.<ul><li>Kubernetes는 <code>terminationGracePeriodSeconds</code>로 정한다. 기본값이 30초로 같으므로 더 늘려 둔다.</li></ul></li><li>SSE처럼 끝나지 않는 연결은 제한 시간까지 기다린 뒤 끊긴다. 화면에서 다시 연결하도록 만든다.</li></ul>
+
+<h2>3. 배포하기 전에 확인할 목록</h2>
+<table>
+  <tr><th>항목</th><th>확인할 것</th><th>관련 단계</th></tr>
+  <tr><th>블로킹 코드</th><td>BlockHound를 켠 테스트가 통과한다.</td><td><a href="/practice-6.html">6단계</a></td></tr>
+  <tr><th>제한 시간</th><td>모든 외부 API 호출에 <code>responseTimeout</code>이 있다.</td><td><a href="/practice-3.html">3단계</a></td></tr>
+  <tr><th>연결 풀</th><td>DB와 외부 API의 풀 크기를 직접 정했다.</td><td><a href="/practice.html">1단계</a>, <a href="/practice-2.html">2단계</a></td></tr>
+  <tr><th>오류 응답</th><td>내부 정보가 응답에 나오지 않는다.</td><td><a href="/practice-4.html">4단계</a></td></tr>
+  <tr><th>오류 위치</th><td>외부 API를 호출하는 곳에 <code>checkpoint</code>가 있다.</td><td><a href="/practice-5.html">5단계</a></td></tr>
+  <tr><th>부하 테스트</th><td>예상 사용자 수의 두 배에서도 p99가 목표 시간보다 짧다.</td><td><a href="/practice-7.html">7단계</a></td></tr>
+  <tr><th>로그</th><td>요청 번호로 한 요청의 로그를 모을 수 있다.</td><td><a href="/practice-8.html">8단계</a></td></tr>
+  <tr><th>지표 공개 범위</th><td>외부에서 <code>/actuator</code>에 접속할 수 없다.</td><td><a href="/practice-7.html">7단계</a></td></tr>
+</table>
+
+</body>
+</html>

@@ -360,3 +360,7 @@ table.runs th, table.runs td { padding: 5px 10px; }
   .tip .parts p { font-size: 11px; line-height: 1.35; -webkit-line-clamp: 1; }
   .tip .parts pre { font-size: 11px; line-height: 1.35; max-height: 180px; }
 }
+
+/* 오류 로그 (practice-5.html). checkpoint가 남긴 줄을 강조한다 */
+pre.trace { max-height: 420px; overflow: auto; font-size: 12.5px; color: var(--muted); }
+pre.trace .hit { color: var(--done); font-weight: 700; }

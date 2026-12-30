@@ -44,7 +44,8 @@ import study.webflux.monitor.MonitorHub;
  *   <li>h2-port (TCP): HTTPS, HTTP/2 우선 (ALPN으로 협상, 안 되면 HTTP/1.1)</li>
  *   <li>h1-port (TCP): HTTPS, HTTP/1.1 전용 (비교용)</li>
  *   <li>h2-port (UDP): HTTP/3 (QUIC). h2 응답의 Alt-Svc 헤더로 브라우저에 알림</li>
- *   <li>monitor-port / monitor-tls-port: 요청 현황판 방송(SSE). 실험용 이벤트 루프와 따로, 전용 스레드 1개로 돈다</li>
+ *   <li>monitor-port / monitor-tls-port: 요청 현황판 방송(SSE). 실험용 이벤트 루프와 따로, 전용
+ *   스레드 1개로 돈다</li>
  * </ul>
  *
  * 브라우저는 암호화 없이는 HTTP/2·3를 쓰지 않으므로 인증서가 필요합니다.
@@ -101,7 +102,8 @@ public class ProtocolServers implements SmartLifecycle {
         try {
             monitor = monitorServer(monitorPortSetting).bindNow();
         } catch (Exception e) {
-            log.warn("현황판 방송 서버(포트 {})를 띄우지 못했습니다: {}", monitorPortSetting, e.getMessage());
+            log.warn("현황판 방송 서버(포트 {})를 띄우지 못했습니다: {}",
+                    monitorPortSetting, e.getMessage());
         }
         if (!enabled) {
             problem = "study.tls.enabled=false 라서 HTTP/2·3 서버를 띄우지 않았습니다";
@@ -119,7 +121,8 @@ public class ProtocolServers implements SmartLifecycle {
             h2 = HttpServer.create()
                     .port(h2PortSetting)
                     .protocol(HttpProtocol.H2, HttpProtocol.HTTP11)
-                    .secure(spec -> spec.sslContext(Http2SslContextSpec.forServer(cert.toFile(), key.toFile())))
+                    .secure(spec -> spec.sslContext(
+                        Http2SslContextSpec.forServer(cert.toFile(), key.toFile())))
                     .handle((req, res) -> {
                         // "같은 포트의 UDP에서 HTTP/3도 됩니다"라고 브라우저에 알려 주는 헤더
                         if (h3 != null) {
@@ -131,15 +134,18 @@ public class ProtocolServers implements SmartLifecycle {
             h1 = HttpServer.create()
                     .port(h1PortSetting)
                     .protocol(HttpProtocol.HTTP11)
-                    .secure(spec -> spec.sslContext(Http11SslContextSpec.forServer(cert.toFile(), key.toFile())))
+                    .secure(spec -> spec.sslContext(
+                        Http11SslContextSpec.forServer(cert.toFile(), key.toFile())))
                     .handle((req, res) -> {
-                        // 다른 포트(8002) 화면에서도 브라우저가 이 요청의 프로토콜을 볼 수 있게 허용
+                        // 다른 포트(8002) 화면에서도 브라우저가 이
+                        // 요청의 프로토콜을 볼 수 있게 허용
                         res.header("timing-allow-origin", "*");
                         return adapter.apply(req, res);
                     })
                     .bindNow();
         } catch (Exception e) {
-            problem = "HTTPS 서버를 띄우지 못했습니다 (포트 " + h2PortSetting + "/" + h1PortSetting + " 사용 중?): " + e.getMessage();
+            problem = "HTTPS 서버를 띄우지 못했습니다 (포트 " + h2PortSetting + "/" + h1PortSetting
+                    + " 사용 중?): " + e.getMessage();
             log.warn(problem);
             stopServers();
             return;
@@ -148,10 +154,12 @@ public class ProtocolServers implements SmartLifecycle {
         // 현황판 방송(HTTPS 화면용)은 보조 기능: 실패해도 경고만 하고 HTTP/2·3는 계속 띄운다
         try {
             monitorTls = monitorServer(monitorTlsPortSetting)
-                    .secure(spec -> spec.sslContext(Http11SslContextSpec.forServer(cert.toFile(), key.toFile())))
+                    .secure(spec -> spec.sslContext(
+                        Http11SslContextSpec.forServer(cert.toFile(), key.toFile())))
                     .bindNow();
         } catch (Exception e) {
-            log.warn("현황판 방송 서버(HTTPS, 포트 {})를 띄우지 못했습니다. 실험은 되지만 HTTPS 화면의 현황판이 멈춰 있습니다: {}",
+            log.warn("현황판 방송 서버(HTTPS, 포트 {})를 띄우지 못했습니다. "
+                    + "실험은 되지만 HTTPS 화면의 현황판이 멈춰 있습니다: {}",
                     monitorTlsPortSetting, e.getMessage());
         }
 
@@ -160,7 +168,8 @@ public class ProtocolServers implements SmartLifecycle {
             h3 = HttpServer.create()
                     .port(h2.port())
                     .protocol(HttpProtocol.HTTP3)
-                    .secure(spec -> spec.sslContext(Http3SslContextSpec.forServer(key.toFile(), null, cert.toFile())))
+                    .secure(spec -> spec.sslContext(
+                        Http3SslContextSpec.forServer(key.toFile(), null, cert.toFile())))
                     .http3Settings(s -> s.idleTimeout(Duration.ofSeconds(30))
                             .maxData(10_000_000)
                             .maxStreamDataBidirectionalLocal(1_000_000)
@@ -173,13 +182,15 @@ public class ProtocolServers implements SmartLifecycle {
             log.warn(problem);
         }
 
-        log.info("HTTP/2 실험: https://<이 서버 주소>:{}/http2.html  (HTTP/1.1+TLS 비교용 {}, HTTP/3 UDP {})",
+        log.info("HTTP/2 실험: https://<이 서버 주소>:{}/http2.html  "
+                + "(HTTP/1.1+TLS 비교용 {}, HTTP/3 UDP {})",
                 h2.port(), h1.port(), h3 != null ? h3.port() : "꺼짐");
     }
 
     /**
      * 현황판 방송: GET /stream 으로 MonitorHub의 사건을 SSE로 흘려보낸다.
-     * 스프링 컨트롤러가 아니라 Reactor Netty로 직접 만든 아주 작은 서버라서, 실험용 스레드를 전혀 쓰지 않는다.
+     * 스프링 컨트롤러가 아니라 Reactor Netty로 직접 만든 아주
+     * 작은 서버라서, 실험용 스레드를 전혀 쓰지 않는다.
      */
     private HttpServer monitorServer(int port) {
         return HttpServer.create()
@@ -188,7 +199,8 @@ public class ProtocolServers implements SmartLifecycle {
                 .route(routes -> routes.get("/stream", (req, res) -> res
                         .header("content-type", "text/event-stream")
                         .header("cache-control", "no-cache")
-                        .header("access-control-allow-origin", "*")   // 다른 포트의 실험 화면에서 듣기 때문
+                        // 다른 포트의 실험 화면에서 듣기 때문
+                        .header("access-control-allow-origin", "*")
                         .sendString(Flux.merge(
                                 Flux.just(": connected\n\n"),
                                 hub.events().map(e -> "data: " + toJson(e) + "\n\n"),
@@ -212,18 +224,22 @@ public class ProtocolServers implements SmartLifecycle {
         log.info("인증서가 없어 새로 만듭니다: {} → {}", script, certDir);
         Path output = null;
         try {
-            // 출력은 파일로 받는다. 파이프로 읽으면 스크립트가 멈췄을 때 읽기도 같이 멈춰서 아래 60초 제한이 소용없어진다
+            // 출력은 파일로 받는다. 파이프로 읽으면 스크립트가 멈췄을 때 읽기도 같이 멈춰서 아래
+            // 60초 제한이 소용없어진다
             output = Files.createTempFile("make-cert", ".log");
             Process p = new ProcessBuilder("bash", script.toString(), certDir.toString())
                     .redirectErrorStream(true)
                     .redirectOutput(output.toFile())
                     .start();
-            p.getOutputStream().close();   // 입력을 닫아 둔다: openssl이 무언가를 물어봐도 기다리지 않고 끝나게
+            // 입력을 닫아 둔다: openssl이 무언가를 물어봐도 기다리지 않고 끝나게
+            p.getOutputStream().close();
             if (!p.waitFor(60, TimeUnit.SECONDS)) {
-                p.descendants().forEach(ProcessHandle::destroyForcibly);   // bash가 띄운 openssl까지 같이 종료
+                // bash가 띄운 openssl까지 같이 종료
+                p.descendants().forEach(ProcessHandle::destroyForcibly);
                 p.destroyForcibly();
                 log.warn("make-cert.sh가 60초 안에 끝나지 않아 중단했습니다");
-                Files.deleteIfExists(cert);   // 반쯤 만들어진 파일은 지워서 다음 실행 때 다시 만들게
+                // 반쯤 만들어진 파일은 지워서 다음 실행 때 다시 만들게
+                Files.deleteIfExists(cert);
                 Files.deleteIfExists(key);
             }
             Files.readAllLines(output).forEach(line -> log.info("[make-cert] {}", line));
@@ -237,7 +253,9 @@ public class ProtocolServers implements SmartLifecycle {
         if (Files.isRegularFile(cert) && Files.isRegularFile(key)) {
             return true;
         }
-        problem = "인증서가 없습니다. 터미널에서 scripts/make-cert.sh 를 실행한 뒤 서버를 다시 켜세요 (openssl 필요)";
+        problem = "인증서가 없습니다. "
+                    + "터미널에서 scripts/make-cert.sh 를 실행한 뒤 "
+                    + "서버를 다시 켜세요 (openssl 필요)";
         log.warn(problem);
         return false;
     }
@@ -245,11 +263,14 @@ public class ProtocolServers implements SmartLifecycle {
     /** 만료 여부, 이 PC의 IP가 인증서에 들어 있는지 확인 (다른 PC에서 pull 받았을 때 대비) */
     private void checkCertificate(Path cert) {
         try (InputStream in = Files.newInputStream(cert)) {
-            X509Certificate x509 = (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(in);
+            X509Certificate x509 = (X509Certificate) CertificateFactory
+                    .getInstance("X.509").generateCertificate(in);
             try {
                 x509.checkValidity();
             } catch (Exception e) {
-                log.warn("인증서가 만료됐습니다({}). certs/ 폴더를 지우고 서버를 다시 켜면 새로 만듭니다", x509.getNotAfter());
+                log.warn("인증서가 만료됐습니다({}). "
+                        + "certs/ 폴더를 지우고 서버를 다시 켜면 새로 만듭니다",
+                        x509.getNotAfter());
             }
             Set<String> inCert = new HashSet<>();
             Collection<List<?>> sans = x509.getSubjectAlternativeNames();
@@ -266,11 +287,14 @@ public class ProtocolServers implements SmartLifecycle {
                 for (InetAddress addr : Collections.list(ni.getInetAddresses())) {
                     if (addr.isLinkLocalAddress()) continue;
                     String ip = addr.getHostAddress().replaceAll("%.*", "");
-                    if (!inCert.contains(InetAddress.getByName(ip).getHostAddress())) missing.add(ip);
+                    if (!inCert.contains(InetAddress.getByName(ip).getHostAddress())) {
+                        missing.add(ip);
+                    }
                 }
             }
             if (!missing.isEmpty()) {
-                log.warn("인증서에 이 PC의 IP {}가 없습니다(다른 PC에서 만든 인증서?). 그 주소로 접속하면 경고가 하나 더 뜹니다. "
+                log.warn("인증서에 이 PC의 IP {}가 없습니다(다른 PC에서 만든 인증서?). "
+                        + "그 주소로 접속하면 경고가 하나 더 뜹니다. "
                         + "certs/ 폴더를 지우고 서버를 다시 켜면 새로 만듭니다", missing);
             }
         } catch (Exception e) {
@@ -295,7 +319,8 @@ public class ProtocolServers implements SmartLifecycle {
     }
 
     /**
-     * 기본 웹 서버보다 먼저 시작한다. 그래야 화면이 열렸을 때 HTTP/2·3 포트 정보가 이미 준비돼 있다.
+     * 기본 웹 서버보다 먼저 시작한다. 그래야 화면이 열렸을 때 HTTP/2·3 포트 정보가 이미 준비돼
+     * 있다.
      * (스프링 부트의 웹 서버 시작 단계는 DEFAULT_PHASE - 1024)
      */
     @Override

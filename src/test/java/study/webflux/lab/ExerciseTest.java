@@ -15,13 +15,15 @@ import study.webflux.monitor.MonitorHub;
 
 /**
  * 컨트롤러의 실험 결과를 StepVerifier로 확인하는 참고용 예제.
- * 화면의 설명과 컨트롤러가 어긋나지 않게 지켜 줍니다. (withVirtualTime: 기다리지 않고 시간을 건너뜀)
+ * 화면의 설명과 컨트롤러가 어긋나지 않게 지켜 줍니다.
+ * (withVirtualTime: 기다리지 않고 시간을 건너뜀)
  */
 class ExerciseTest {
 
     // MonitorHub는 요청 현황판 방송용. 꼬리표(?run=) 없는 가짜 요청을 넘기면 방송하지 않음
     private final LabController controller = new LabController(new MonitorHub());
-    private final MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/"));
+    private final MockServerWebExchange exchange = MockServerWebExchange.from(
+            MockServerHttpRequest.get("/"));
 
     // 실험 5
     @Test

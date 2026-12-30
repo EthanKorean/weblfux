@@ -18,7 +18,8 @@ import org.springframework.web.util.UriUtils;
 import reactor.core.publisher.Mono;
 
 /**
- * 서버가 본 연결 번호(클라이언트 포트)와 요청 헤더를 응답 헤더 하나에 담아 돌려준다. 네트워크 바가 쓴다.
+ * 서버가 본 연결 번호(클라이언트 포트)와 요청 헤더를 응답 헤더 하나에 담아 돌려준다. 네트워크 바가
+ * 쓴다.
  * 어느 연결로 보냈는지, 브라우저가 어떤 헤더를 붙였는지는 화면의 JavaScript가 알 수 없기 때문이다.
  */
 @Component
@@ -26,8 +27,10 @@ public class SeenByServerFilter implements WebFilter {
 
     public static final String HEADER = "X-Study-Seen-By-Server";
 
-    // 로그인 정보나 비밀 키가 들어 있을 수 있는 헤더 (Cookie, Authorization, X-Api-Key 등). 이름만 알려 주고 값은 돌려주지 않는다
-    private static final Pattern SECRET = Pattern.compile("cookie|auth|token|key|secret", Pattern.CASE_INSENSITIVE);
+    // 로그인 정보나 비밀 키가 들어 있을 수 있는 헤더 (Cookie, Authorization, X-Api-Key 등). 이름만
+    // 알려 주고 값은 돌려주지 않는다
+    private static final Pattern SECRET = Pattern.compile(
+            "cookie|auth|token|key|secret", Pattern.CASE_INSENSITIVE);
 
     private final ObjectMapper objectMapper;
 
@@ -47,7 +50,8 @@ public class SeenByServerFilter implements WebFilter {
     private String encode(ServerHttpRequest request) {
         TreeMap<String, String> headers = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         request.getHeaders().forEach((name, values) ->
-                headers.put(name, SECRET.matcher(name).find() ? "(값 숨김)" : String.join(", ", values)));
+                headers.put(name, SECRET.matcher(name).find()
+                ? "(값 숨김)" : String.join(", ", values)));
         try {
             String json = objectMapper.writeValueAsString(
                     Map.of("clientPort", MonitorFilter.clientPort(request), "headers", headers));

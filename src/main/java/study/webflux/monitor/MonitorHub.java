@@ -24,9 +24,11 @@ public class MonitorHub {
 
     /**
      * 화면으로 보내는 사건 하나.
-     * stage: sent(보냄) · received(이벤트 루프가 수신) · blocking(이 스레드가 1초 붙잡힘) · blocking-done ·
+     * stage: sent(보냄) · received(이벤트 루프가 수신) ·
+     * blocking(이 스레드가 1초 붙잡힘) · blocking-done ·
      *        waiting(타이머 예약, 스레드 풀어 줌) · resumed(타이머가 깨움) · done(응답 보냄)
-     * blocking을 보낸 스레드가 이벤트 루프가 아니면(boundedElastic 등) 화면은 boundedElastic 칸에 그린다.
+     * blocking을 보낸 스레드가 이벤트 루프가 아니면(boundedElastic
+     * 등) 화면은 boundedElastic 칸에 그린다.
      */
     public record Event(long t, String run, int n, String stage, String thread,
                         String protocol, int clientPort, String path) {}
@@ -45,7 +47,10 @@ public class MonitorHub {
         }
     }
 
-    /** 서버가 클라이언트가 되어 요청을 보냄. 연결은 받은 쪽이 알려 주므로 포트는 0. run이 없으면 무시 */
+    /**
+     * 서버가 클라이언트가 되어 요청을 보냄.
+     * 연결은 받은 쪽이 알려 주므로 포트는 0. run이 없으면 무시
+     */
     public void sent(String run, int n, String protocol, String path) {
         if (run != null) {
             emit(new Tag(run, n, protocol, 0, path), "sent");
@@ -53,7 +58,8 @@ public class MonitorHub {
     }
 
     /**
-     * 여러 스레드가 동시에 방송하면 Sink가 거절하므로(동시 호출 금지 규칙) 한 번에 한 스레드만 보내게 잠근다.
+     * 여러 스레드가 동시에 방송하면 Sink가 거절하므로(동시 호출 금지 규칙) 한 번에 한 스레드만
+     * 보내게 잠근다.
      * 현황판은 보조 기능이라 방송에 실패해도 실제 요청은 절대 실패시키지 않는다(결과를 무시).
      */
     public void emit(Tag tag, String stage) {

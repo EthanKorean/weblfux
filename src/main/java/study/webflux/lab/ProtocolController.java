@@ -1,5 +1,8 @@
 package study.webflux.lab;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+import java.net.URLEncoder;
 import java.time.Duration;
 import java.util.List;
 
@@ -54,7 +57,8 @@ public class ProtocolController {
     private final ObjectMapper objectMapper;
     private final MonitorHub hub;   // 요청 현황판 방송용 (실험 내용과는 상관없음)
 
-    public ProtocolController(ProtocolServers servers, Environment env, ObjectMapper objectMapper, MonitorHub hub) {
+    public ProtocolController(ProtocolServers servers, Environment env,
+            ObjectMapper objectMapper, MonitorHub hub) {
         this.hub = hub;
         this.servers = servers;
         this.env = env;
@@ -88,7 +92,10 @@ public class ProtocolController {
                 });
     }
 
-    /** 블로킹 1초 (Thread.sleep). HTTP/2에서 연결 하나 = 이벤트 루프 하나라서 더 치명적인지 보는 실험 */
+    /**
+     * 블로킹 1초 (Thread.sleep). HTTP/2에서 연결 하나 =
+     * 이벤트 루프 하나라서 더 치명적인지 보는 실험
+     */
     @GetMapping("/blocking")
     public Mono<Seen> blocking(ServerWebExchange exchange) {
         String received = threadName();
@@ -105,13 +112,15 @@ public class ProtocolController {
      * 브라우저가 자체 서명 인증서로는 HTTP/3를 거의 쓰지 않아서, 서버 안에서 대신 확인한다.
      */
     @GetMapping("/h3-self-test")
-    public Mono<SelfTest> h3SelfTest(@RequestParam(name = "count", defaultValue = "6") int count,
-                                     @RequestParam(name = "run", required = false) String run,
-                                     @RequestParam(name = "path", defaultValue = "delay") String path) {
+    public Mono<SelfTest> h3SelfTest(
+            @RequestParam(name = "count", defaultValue = "6") int count,
+            @RequestParam(name = "run", required = false) String run,
+            @RequestParam(name = "path", defaultValue = "delay") String path) {
         // 부를 수 있는 것은 논블로킹(delay)과 블로킹(blocking) 두 가지뿐
         String target = "blocking".equals(path) ? "blocking" : "delay";
         if (servers.h3Port() == 0) {
-            return Mono.error(new IllegalStateException("HTTP/3 서버가 꺼져 있습니다: " + servers.problem()));
+            return Mono.error(new IllegalStateException(
+                    "HTTP/3 서버가 꺼져 있습니다: " + servers.problem()));
         }
         HttpClient client = HttpClient.create()
                 .runOn(H3_CLIENT_LOOP)
@@ -119,7 +128,8 @@ public class ProtocolController {
                 // 자체 서명 인증서라 검증을 끈다 (실험용. 실제 서비스에서는 절대 금지)
                 .secure(spec -> spec.sslContext(Http3SslContextSpec.forClient()
                         .configure(b -> b.trustManager(InsecureTrustManagerFactory.INSTANCE))))
-                // 블로킹 실험에서 서버 이벤트 루프가 6초 멈추면 QUIC 응답(ACK)도 멈춘다. 유휴 시간이 짧으면 클라이언트가 연결을 끊어 버림
+                // 블로킹 실험에서 서버 이벤트 루프가 6초 멈추면 QUIC 응답(ACK)도 멈춘다. 유휴
+                // 시간이 짧으면 클라이언트가 연결을 끊어 버림
                 .http3Settings(s -> s.idleTimeout(Duration.ofSeconds(30))
                         .maxData(10_000_000)
                         .maxStreamDataBidirectionalLocal(1_000_000)
@@ -129,10 +139,12 @@ public class ProtocolController {
         String[] clientProtocol = {"?"};
         long start = System.nanoTime();
         // 1초짜리 요청 count개를 동시에 보낸다.
-        // 참고: Reactor Netty 1.2의 HTTP/3 클라이언트는 요청마다 QUIC 연결을 새로 만든다(관찰 결과).
+        // 참고: Reactor Netty 1.2의 HTTP/3 클라이언트는 요청마다
+        // QUIC 연결을 새로 만든다(관찰 결과).
         return Flux.range(1, Math.max(1, Math.min(count, 20)))
                 .flatMap(n -> {
-                    String tag = run == null ? "" : "?run=" + run + "&n=" + n;
+                    String tag = run == null ? ""
+                            : "?run=" + URLEncoder.encode(run, UTF_8) + "&n=" + n;
                     hub.sent(run, n, "HTTP/3.0", "/api/proto/" + target);
                     return client.get().uri(base + target + tag).responseSingle((res, body) -> {
                         clientProtocol[0] = res.version().text();
@@ -141,12 +153,14 @@ public class ProtocolController {
                 })
                 .map(json -> read(json))
                 .collectList()
-                .map(list -> new SelfTest(clientProtocol[0], (System.nanoTime() - start) / 1_000_000, list));
+                .map(list -> new SelfTest(clientProtocol[0],
+                        (System.nanoTime() - start) / 1_000_000, list));
     }
 
     private static Seen seen(ServerWebExchange exchange, String received, String finished) {
         ServerHttpRequest request = exchange.getRequest();
-        return new Seen(MonitorFilter.protocol(request), MonitorFilter.clientPort(request), received, finished);
+        return new Seen(MonitorFilter.protocol(request), MonitorFilter.clientPort(request),
+                received, finished);
     }
 
     private Seen read(String json) {

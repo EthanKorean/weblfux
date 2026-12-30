@@ -20,7 +20,8 @@ import study.webflux.monitor.MonitorHub;
 @RequestMapping("/api")
 public class LabController {
 
-    // 요청 현황판에 "지금 이 단계"를 알리는 용도. 실험 내용과는 상관없음 (hub.stage(...) 줄은 무시하고 읽어도 됨)
+    // 요청 현황판에 "지금 이 단계"를 알리는 용도. 실험 내용과는 상관없음 (hub.stage(...) 줄은
+    // 무시하고 읽어도 됨)
     private final MonitorHub hub;
 
     public LabController(MonitorHub hub) {
@@ -29,7 +30,8 @@ public class LabController {
 
     /**
      * receivedBy: 요청을 받은 스레드(핸들러 호출 시점), finishedBy: 결과를 만든 스레드(실행 시점).
-     * 화면 실험 1의 이론값(블로킹 3초·논블로킹 1초)은 이벤트 루프 2개 · 요청 6개 · 1초 작업({@link #slowCall}) 기준이므로,
+     * 화면 실험 1의 이론값(블로킹 3초·논블로킹 1초)은 이벤트 루프 2개 · 요청 6개 · 1초 작업({@link
+     * #slowCall}) 기준이므로,
      * 이 값들을 바꾸면 webflux-2.html의 숫자도 함께 고친다.
      */
     public record Result(String receivedBy, String finishedBy) {}
@@ -46,7 +48,8 @@ public class LabController {
     public Flux<ServerSentEvent<String>> flux() {
         return Flux.interval(Duration.ofMillis(500))
                 .take(5)
-                .map(i -> ServerSentEvent.builder((i + 1) + "번째 데이터 · " + threadName()).build())
+                .map(i -> ServerSentEvent
+                        .builder((i + 1) + "번째 데이터 · " + threadName()).build())
                 // 정상 종료를 화면이 알 수 있도록 마지막에 done 이벤트를 보냄
                 .concatWith(Flux.just(ServerSentEvent.<String>builder("끝").event("done").build()));
     }
@@ -77,9 +80,11 @@ public class LabController {
     public Mono<Result> nonBlocking(ServerWebExchange exchange) {
         String received = threadName();
         return Mono.delay(Duration.ofSeconds(1))
-                .doOnSubscribe(s -> hub.stage(exchange, "waiting"))   // 타이머만 걸고 스레드는 돌려보냄
+                // 타이머만 걸고 스레드는 돌려보냄
+                .doOnSubscribe(s -> hub.stage(exchange, "waiting"))
                 .map(tick -> {
-                    hub.stage(exchange, "resumed");                    // 타이머 스레드(parallel-N)가 깨워서 이어감
+                    // 타이머 스레드(parallel-N)가 깨워서 이어감
+                    hub.stage(exchange, "resumed");
                     return new Result(received, threadName());
                 });
     }

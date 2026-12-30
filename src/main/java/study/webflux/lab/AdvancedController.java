@@ -39,7 +39,8 @@ public class AdvancedController {
 
     public record Retried(List<Attempt> attempts, String result, long elapsedMs) {}
 
-    public record Carried(String setThread, String readThread, String threadLocal, String context) {}
+    public record Carried(
+            String setThread, String readThread, String threadLocal, String context) {}
 
     private static final ThreadLocal<String> USER = new ThreadLocal<>();
 
@@ -53,7 +54,8 @@ public class AdvancedController {
         this.hub = hub;
     }
 
-    // 실험 7. 이 서버가 1초 걸리는 API(/api/non-blocking)를 6번 호출한다. 연산자에 따라 동시에 나가는 개수가 다르다
+    // 실험 7. 이 서버가 1초 걸리는 API(/api/non-blocking)를 6번 호출한다. 연산자에 따라 동시에
+    // 나가는 개수가 다르다
     @GetMapping("/fan-out/{operator}")
     public Mono<FanOut> fanOut(@PathVariable("operator") String operator,
                                @RequestParam(name = "run", required = false) String run) {
@@ -71,7 +73,8 @@ public class AdvancedController {
     private Mono<Integer> call(int n, String run) {
         String path = "/api/non-blocking";
         return webClient.get()
-                .uri("http://localhost:" + env.getProperty("local.server.port") + path + "?run={run}&n={n}", run, n)
+                .uri("http://localhost:" + env.getProperty("local.server.port") + path
+                        + "?run={run}&n={n}", run, n)
                 .retrieve()
                 .bodyToMono(LabController.Result.class)
                 .doOnSubscribe(s -> hub.sent(run, n, "HTTP/1.1", path))
@@ -82,7 +85,8 @@ public class AdvancedController {
     @GetMapping("/backpressure/{mode}")
     public Mono<Pressure> backpressure(@PathVariable("mode") String mode) {
         AtomicInteger made = new AtomicInteger();
-        Flux<Long> ticks = Flux.interval(Duration.ofMillis(10)).doOnNext(n -> made.incrementAndGet());
+        Flux<Long> ticks = Flux.interval(Duration.ofMillis(10))
+                .doOnNext(n -> made.incrementAndGet());
         Flux<Long> source = switch (mode) {
             case "none" -> ticks;
             case "drop" -> ticks.onBackpressureDrop();
@@ -98,7 +102,8 @@ public class AdvancedController {
                 .then(Mono.just(""))
                 .onErrorResume(e -> Mono.just(String.valueOf(e.getMessage())))
                 .elapsed()
-                .map(t -> new Pressure(made.get(), List.copyOf(handled), t.getT2().isEmpty() ? null : t.getT2(), t.getT1()));
+                .map(t -> new Pressure(made.get(), List.copyOf(handled),
+                        t.getT2().isEmpty() ? null : t.getT2(), t.getT1()));
     }
 
     // 실험 9. 시간 제한 0.5초, 최대 3번 재시도, 그래도 안 되면 "조회 실패"
@@ -115,7 +120,8 @@ public class AdvancedController {
                     .timeout(Duration.ofMillis(500))
                     .doOnSuccess(v -> attempts.add(new Attempt(n, startedMs, "성공")))
                     .doOnError(e -> attempts.add(new Attempt(n, startedMs,
-                            e instanceof TimeoutException ? "0.5초 안에 응답 없음" : e.getMessage())));
+                            e instanceof TimeoutException
+                                ? "0.5초 안에 응답 없음" : e.getMessage())));
         });
         return attempt
                 .retryWhen(Retry.backoff(3, Duration.ofMillis(100)))
@@ -123,10 +129,14 @@ public class AdvancedController {
                 .map(result -> new Retried(List.copyOf(attempts), result, millisSince(start)));
     }
 
-    /** 외부 API 흉내. 몇 번째 시도인지 받는다. flaky: 두 번 실패하고 세 번째에 성공, hang: 응답하지 않음 */
+    /**
+     * 외부 API 흉내. 몇 번째 시도인지 받는다. flaky:
+     * 두 번 실패하고 세 번째에 성공, hang: 응답하지 않음
+     */
     private static IntFunction<Mono<String>> externalApi(String api) {
         return switch (api) {
-            case "flaky" -> n -> n < 3 ? Mono.error(new IllegalStateException("서버 오류")) : Mono.just("배송 중");
+            case "flaky" -> n -> n < 3
+                    ? Mono.error(new IllegalStateException("서버 오류")) : Mono.just("배송 중");
             case "hang" -> n -> Mono.never();
             default -> throw notFound(api);
         };

@@ -4,7 +4,8 @@
 //   그 아래: 타임라인(canvas) + 요청별 표
 //
 // 서버(MonitorHub)가 단계마다 사건을 방송하고, 이 파일이 그 사건을 받아 불을 켠다.
-// 방송은 실험용 스레드와 분리된 전용 포트로 오기 때문에, 실험이 스레드를 멈춰도 현황판은 계속 움직인다.
+// 방송은 실험용 스레드와 분리된 전용 포트로 오기 때문에, 실험이 스레드를 멈춰도 현황판은 계속
+// 움직인다.
 // nav.js(Lab)가 먼저 로드되어 있어야 한다.
 const Factory = (() => {
   // ── 1. 방송 듣기: 현황판이 있는 페이지에서만 연결 하나 ─────────────────────────
@@ -16,34 +17,58 @@ const Factory = (() => {
     boards.forEach(b => b.renderStatus());
   }
 
-  const connect = () => Lab.info.then(info => {
-    const https = location.protocol === 'https:';
-    // HTTPS 페이지는 HTTPS 방송만 들을 수 있다(혼합 콘텐츠 차단). 그래서 방송 포트가 두 개다
-    const port = https ? info.monitorTlsPort : info.monitorPort;
-    if (!port) return setStatus('현황판 방송이 꺼져 있음 (서버 로그 확인)', 'err');
-    const url = Lab.urlFor(location.protocol, port, '/stream');
-    const es = new EventSource(url);
-    es.onopen = () => setStatus('● 현황판 연결됨 (전용 스레드로 방송)', 'on');
-    es.onerror = () => setStatus('현황판 연결 끊김 — 재연결 중', 'err', https ? url : null);
-    es.onmessage = e => {
-      let ev;
-      try { ev = JSON.parse(e.data); } catch (err) { return; }
-      boards.forEach(b => b.onEvent(ev));
-    };
-  }).catch(() => setStatus('서버 정보를 받지 못함', 'err'));
+  const connect = () =>
+    Lab.info
+      .then(info => {
+        const https = location.protocol === 'https:';
+        // HTTPS 페이지는 HTTPS 방송만 들을 수 있다(혼합 콘텐츠 차단). 그래서 방송 포트가 두 개다
+        const port = https ? info.monitorTlsPort : info.monitorPort;
+        if (!port) return setStatus('현황판 방송이 꺼져 있음 (서버 로그 확인)', 'err');
+        const url = Lab.urlFor(location.protocol, port, '/stream');
+        const es = new EventSource(url);
+        es.onopen = () => setStatus('● 현황판 연결됨 (전용 스레드로 방송)', 'on');
+        es.onerror = () => setStatus('현황판 연결 끊김 — 재연결 중', 'err', https ? url : null);
+        es.onmessage = e => {
+          let ev;
+          try {
+            ev = JSON.parse(e.data);
+          } catch (err) {
+            return;
+          }
+          boards.forEach(b => b.onEvent(ev));
+        };
+      })
+      .catch(() => setStatus('서버 정보를 받지 못함', 'err'));
 
   // ── 2. 도우미 ───────────────────────────────────────────
-  // 요청을 받는 스레드인가? 이벤트 루프(reactor-http-epoll-N 등) 또는 톰캣 스레드(http-nio-…-exec-N, tomcat-handler-N)
+  // 요청을 받는 스레드인가? 이벤트 루프(reactor-http-epoll-N 등) 또는 톰캣
+  // 스레드(http-nio-…-exec-N, tomcat-handler-N)
   const isReceiver = name => /^(reactor-http|http-nio|tomcat-handler)/.test(name || '');
-  const short = name => (name || '?').replace(/^reactor-http-|^http-nio-.*-(?=exec-)|^tomcat-(?=handler-)/, '');
-  // 요청을 받는 스레드의 종류. size: 미리 그려 둘 자리 수, others: 한 스레드가 멈췄을 때 다른 요청에 생기는 일
-  const EVENT_LOOP = { name: '이벤트 루프', size: 2, others: '이 스레드가 맡은 다른 요청도 기다린다' };
+  const short = name =>
+    (name || '?').replace(/^reactor-http-|^http-nio-.*-(?=exec-)|^tomcat-(?=handler-)/, '');
+  // 요청을 받는 스레드의 종류. size: 미리 그려 둘 자리 수, others:
+  // 한 스레드가 멈췄을 때 다른 요청에 생기는 일
+  const EVENT_LOOP = {
+    name: '이벤트 루프',
+    size: 2,
+    others: '이 스레드가 맡은 다른 요청도 기다린다',
+  };
   // 숫자로 끝나는 스레드 이름 뒤의 조사: 1(일)·3·6·7·8·0은 '이', 2(이)·4·5·9는 '가'
-  const iga = name => /[2459]$/.test(name) ? '가' : '이';
-  const endOf = row => row.client ?? row.done;      // 브라우저가 응답을 다 받은 시각, 없으면 서버가 끝낸 시각
-  const SEGMENT = { recv: '받기·응답 만들기', block: '스레드 멈춤', wait: '타이머로 기다림', offl: '다른 스레드가 기다림' };
-  const letter = k => k < 26 ? String.fromCharCode(65 + k) : 'Z' + (k - 25);
-  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const iga = name => (/[2459]$/.test(name) ? '가' : '이');
+  // 브라우저가 응답을 다 받은 시각, 없으면 서버가 끝낸 시각
+  const endOf = row => row.client ?? row.done;
+  const SEGMENT = {
+    recv: '받기·응답 만들기',
+    block: '스레드 멈춤',
+    wait: '타이머로 기다림',
+    offl: '다른 스레드가 기다림',
+  };
+  const letter = k => (k < 26 ? String.fromCharCode(65 + k) : 'Z' + (k - 25));
+  const esc = s =>
+    String(s).replace(
+      /[&<>"]/g,
+      c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c],
+    );
 
   const TEMPLATE = `
     <div class="fhead">
@@ -73,9 +98,12 @@ const Factory = (() => {
       <div class="arrow">▶</div>
       <div class="st">
         <h4>④ 1초를 기다리는 곳</h4>
-        <div class="sub" data-sub="block"><b class="pool"></b> <span class="d">요청을 받은 스레드가 멈춰서 기다림</span><div class="tokens"></div></div>
-        <div class="sub" data-sub="wait"><b>타이머</b> <span class="d">멈춘 스레드 없이 기다림</span><div class="tokens"></div></div>
-        <div class="sub" data-sub="offl"><b>boundedElastic</b> <span class="d">다른 스레드가 대신 멈춰서 기다림</span><div class="tokens"></div></div>
+        <div class="sub" data-sub="block"><b class="pool"></b>
+          <span class="d">요청을 받은 스레드가 멈춰서 기다림</span><div class="tokens"></div></div>
+        <div class="sub" data-sub="wait"><b>타이머</b>
+          <span class="d">멈춘 스레드 없이 기다림</span><div class="tokens"></div></div>
+        <div class="sub" data-sub="offl"><b>boundedElastic</b>
+          <span class="d">다른 스레드가 대신 멈춰서 기다림</span><div class="tokens"></div></div>
       </div>
       <div class="arrow">▶</div>
       <div class="st" data-st="done">
@@ -94,7 +122,9 @@ const Factory = (() => {
     </div>
     <div class="fviz" hidden>
       <h4>타임라인</h4>
-      <canvas class="ftime" tabindex="0" role="img" aria-label="위아래 화살표 키로 막대별 설명을 볼 수 있음. 요청별, 스레드별 시간 막대. 같은 수치가 아래 표에 있음"></canvas>
+      <canvas class="ftime" tabindex="0" role="img"
+        aria-label="위아래 화살표 키로 막대별 설명을 볼 수 있음. 요청별, 스레드별 시간 막대. 같은
+        수치가 아래 표에 있음"></canvas>
       <h4>요청별 결과</h4>
       <div class="ftable"></div>
     </div>
@@ -119,8 +149,9 @@ const Factory = (() => {
     renderStatus() {
       const s = this.$('.fstatus');
       s.className = 'fstatus ' + status.cls;
-      s.innerHTML = esc(status.text) + (status.link
-        ? ` · <a href="${status.link}" target="_blank">인증서 수락하러 가기</a>` : '');
+      s.innerHTML =
+        esc(status.text) +
+        (status.link ? ` · <a href="${status.link}" target="_blank">인증서 수락하러 가기</a>` : '');
     }
 
     /** 실험 버튼이 있는 칸으로 현황판을 옮긴다 (페이지에 현황판은 하나) */
@@ -129,22 +160,26 @@ const Factory = (() => {
     }
 
     reset() {
-      this.tokens = new Map();      // 요청번호 → {el}
-      this.conns = new Map();       // 클라이언트 포트 → {name, chips}
-      this.threads = new Map();     // 스레드 이름 → {el, state, holder, since, count}
-      this.received = [];           // received 사건 모음 (요약용)
+      this.tokens = new Map(); // 요청번호 → {el}
+      this.conns = new Map(); // 클라이언트 포트 → {name, chips}
+      this.threads = new Map(); // 스레드 이름 → {el, state, holder, since, count}
+      this.received = []; // received 사건 모음 (요약용)
       this.protocol = null;
-      this.rows = new Map();        // 요청번호 → 시간 기록 (타임라인·표용)
+      this.rows = new Map(); // 요청번호 → 시간 기록 (타임라인·표용)
       this.$('.fviz').hidden = true;
       this.$('.ftable').innerHTML = '';
       this.$('.conns').innerHTML = '';
       this.$('.cproto').textContent = '';
       this.$('.threads').innerHTML = '';
-      this.el.querySelectorAll('.tokens').forEach(t => t.innerHTML = '');
+      this.el.querySelectorAll('.tokens').forEach(t => (t.innerHTML = ''));
       this.$('.flog').innerHTML = '';
       this.$('.fsum').style.display = 'none';
-      this.el.querySelectorAll('.pool').forEach(e => { e.textContent = this.pool.name; });
-      this.ghosts = Array.from({ length: this.pool.size }, () => this.addThreadCard(this.pool.name, true));
+      this.el.querySelectorAll('.pool').forEach(e => {
+        e.textContent = this.pool.name;
+      });
+      this.ghosts = Array.from({ length: this.pool.size }, () =>
+        this.addThreadCard(this.pool.name, true),
+      );
     }
 
     /**
@@ -161,7 +196,7 @@ const Factory = (() => {
       this.count = count;
       this.doneCount = 0;
       // 방송이 응답보다 늦게 올 수 있다. 완료 방송이 다 오거나 0.5초가 지나면 결과를 정리한다
-      const all = new Promise(ok => this.allDone = ok);
+      const all = new Promise(ok => (this.allDone = ok));
       this.settled = () => Promise.race([all, new Promise(ok => setTimeout(ok, 500))]);
       this.start = performance.now();
       this.finished = false;
@@ -173,7 +208,8 @@ const Factory = (() => {
         for (let n = 1; n <= count; n++) this.makeToken(n);
         this.log(`${sender}가 요청 ${count}개를 동시에 보냄`, 'blue');
       }
-      this.$('.fviz').hidden = status.cls !== 'on';      // 방송이 없으면 서버 쪽 시각을 알 수 없어 그리지 않는다
+      // 방송이 없으면 서버 쪽 시각을 알 수 없어 그리지 않는다
+      this.$('.fviz').hidden = status.cls !== 'on';
       this.tick(this.run);
       return this.run;
     }
@@ -185,34 +221,39 @@ const Factory = (() => {
     lockButtons(on) {
       if (on) {
         this.locked = [...document.querySelectorAll('section button')].filter(b => !b.disabled);
-        this.locked.forEach(b => b.disabled = true);
+        this.locked.forEach(b => (b.disabled = true));
       } else {
-        (this.locked || []).forEach(b => b.disabled = false);
+        (this.locked || []).forEach(b => (b.disabled = false));
         this.locked = [];
       }
     }
 
     tick(run) {
-      if (this.finished || run !== this.run) return;   // 이전 실험의 시계는 멈춤
+      if (this.finished || run !== this.run) return; // 이전 실험의 시계는 멈춤
       this.$('.fclock').textContent = this.elapsed().toFixed(2) + '초';
       // 멈춘 이벤트 루프는 몇 초째 멈춰 있는지 계속 갱신
       const many = this.$('.threads').classList.contains('many');
       this.threads.forEach(t => {
         if (t.state !== 'blocked') return;
         const time = ((performance.now() - t.since) / 1000).toFixed(1) + '초';
-        t.el.querySelector('.tstate').textContent = many ? `#${t.holder} ${time} 멈춤` : `#${t.holder} 때문에 ${time} 동안 멈춤 · 다른 요청을 못 받음`;
+        t.el.querySelector('.tstate').textContent = many
+          ? `#${t.holder} ${time} 멈춤`
+          : `#${t.holder} 때문에 ${time} 동안 멈춤 · 다른 요청을 못 받음`;
       });
       this.updateSentHint();
       this.drawTimeline(this.elapsed());
       requestAnimationFrame(() => this.tick(run));
     }
 
-    elapsed() { return (performance.now() - this.start) / 1000; }
+    elapsed() {
+      return (performance.now() - this.start) / 1000;
+    }
 
     log(text, color = '') {
       const li = document.createElement('li');
       li.className = color;
-      li.innerHTML = `<span class="tm">${this.run ? this.elapsed().toFixed(2) + '초' : ''}</span>${text}`;
+      li.innerHTML = `<span
+        class="tm">${this.run ? this.elapsed().toFixed(2) + '초' : ''}</span>${text}`;
       const ol = this.$('.flog');
       ol.appendChild(li);
       ol.scrollTop = ol.scrollHeight;
@@ -233,12 +274,15 @@ const Factory = (() => {
       const t = this.tokens.get(n) || this.makeToken(n);
       t.el.className = 'tok ' + (cls || '');
       t.el.innerHTML = '#' + n + (note ? `<i>${esc(note)}</i>` : '');
-      const box = where === 'done' ? this.$('[data-st="done"] .tokens')
-        : where === 'sent' ? this.$('[data-st="sent"] .tokens')
-        : this.$(`[data-sub="${where}"] .tokens`);
+      const box =
+        where === 'done'
+          ? this.$('[data-st="done"] .tokens')
+          : where === 'sent'
+            ? this.$('[data-st="sent"] .tokens')
+            : this.$(`[data-sub="${where}"] .tokens`);
       box.appendChild(t.el);
       t.el.style.animation = 'none';
-      void t.el.offsetWidth;            // 애니메이션 다시 재생
+      void t.el.offsetWidth; // 애니메이션 다시 재생
       t.el.style.animation = '';
       this.relight();
     }
@@ -275,10 +319,12 @@ const Factory = (() => {
     addThreadCard(label, ghost) {
       const el = document.createElement('div');
       el.className = 'thr' + (ghost ? ' ghost' : '');
-      el.innerHTML = `<span class="tcount"></span><span class="lamp"></span><span class="tname">${esc(label)}</span><div class="tstate">${ghost ? '아직 받은 요청 없음' : '쉬는 중'}</div>`;
+      el.innerHTML = `<span class="tcount"></span><span class="lamp"></span><span
+        class="tname">${esc(label)}</span><div
+        class="tstate">${ghost ? '아직 받은 요청 없음' : '쉬는 중'}</div>`;
       const box = this.$('.threads');
       box.appendChild(el);
-      box.classList.toggle('many', box.children.length > 4);      // 많으면 카드를 한 줄로 줄인다
+      box.classList.toggle('many', box.children.length > 4); // 많으면 카드를 한 줄로 줄인다
       return el;
     }
 
@@ -306,7 +352,9 @@ const Factory = (() => {
     flash(t, text, after) {
       this.setThread(t, 'busy', text);
       clearTimeout(t.timer);
-      t.timer = setTimeout(() => { if (t.state === 'busy') this.setThread(t, 'idle', after || '쉬는 중'); }, 450);
+      t.timer = setTimeout(() => {
+        if (t.state === 'busy') this.setThread(t, 'idle', after || '쉬는 중');
+      }, 450);
     }
 
     connection(port, protocol) {
@@ -317,11 +365,16 @@ const Factory = (() => {
         const el = document.createElement('div');
         el.className = 'conn';
         el.title = `${protocol} · 클라이언트 포트 ${port}`;
-        el.innerHTML = `<span class="cname">${name}</span><span class="cport">:${port}</span><span class="chips"></span>`;
+        el.innerHTML = `<span class="cname">${name}</span><span class="cport">:${port}</span><span
+          class="chips"></span>`;
         this.$('.conns').appendChild(el);
         c = { name, chips: el.querySelector('.chips') };
         this.conns.set(port, c);
-        this.log(`<b>${name}</b> 새로 열림 · ${esc(protocol)} · 클라이언트 포트 ${port} · 지금까지 ${this.conns.size}개`, 'violet');
+        this.log(
+          `<b>${name}</b> 새로 열림 · ${esc(protocol)} · 클라이언트 포트 ${port} · 지금까지
+            ${this.conns.size}개`,
+          'violet',
+        );
       }
       return c;
     }
@@ -333,7 +386,7 @@ const Factory = (() => {
       const who = short(ev.thread);
       this.trace(ev);
       switch (ev.stage) {
-        case 'sent':     // 서버 안 클라이언트가 보냄
+        case 'sent': // 서버 안 클라이언트가 보냄
           this.makeToken(n);
           this.log(`#${n} ${this.sender}가 요청을 보냄`, 'blue');
           break;
@@ -365,10 +418,16 @@ const Factory = (() => {
             t.since = performance.now();
             this.setThread(t, 'blocked', `#${n} 때문에 멈춤`);
             this.move(n, 'block', 'block', who);
-            this.log(`#${n} <b>${esc(who)}</b>${iga(who)} 1초 동안 멈춤 · ${this.pool.others}`, 'red');
+            this.log(
+              `#${n} <b>${esc(who)}</b>${iga(who)} 1초 동안 멈춤 · ${this.pool.others}`,
+              'red',
+            );
           } else {
             this.move(n, 'offl', 'offl', who);
-            this.log(`#${n} <b>${esc(who)}</b>${iga(who)} 대신 1초 멈춤 · 이벤트 루프는 다른 요청을 받음`, 'violet');
+            this.log(
+              `#${n} <b>${esc(who)}</b>${iga(who)} 대신 1초 멈춤 · 이벤트 루프는 다른 요청을 받음`,
+              'violet',
+            );
           }
           break;
 
@@ -388,7 +447,10 @@ const Factory = (() => {
         case 'waiting':
           this.move(n, 'wait', 'wait', '1초 타이머');
           if (isReceiver(ev.thread)) this.flash(this.thread(ev.thread), `#${n} 타이머만 등록`);
-          this.log(`#${n} <b>${esc(who)}</b>${iga(who)} 1초 타이머만 등록하고 바로 다음 요청을 받음`, 'amber');
+          this.log(
+            `#${n} <b>${esc(who)}</b>${iga(who)} 1초 타이머만 등록하고 바로 다음 요청을 받음`,
+            'amber',
+          );
           break;
 
         case 'resumed':
@@ -422,13 +484,33 @@ const Factory = (() => {
         if (kind) row.segs.push({ kind, from: now, to: null, thread: ev.thread });
       };
       switch (ev.stage) {
-        case 'sent': row.sent = now; break;
-        case 'received': row.received = now; row.loop = ev.thread; row.port = ev.clientPort; next('recv'); break;
-        case 'blocking': row.worker = ev.thread; next(isReceiver(ev.thread) ? 'block' : 'offl'); break;
-        case 'waiting': next('wait'); break;
-        case 'resumed': row.worker = ev.thread; next('recv'); break;
-        case 'blocking-done': next('recv'); break;
-        case 'done': next(null); row.done = now; break;
+        case 'sent':
+          row.sent = now;
+          break;
+        case 'received':
+          row.received = now;
+          row.loop = ev.thread;
+          row.port = ev.clientPort;
+          next('recv');
+          break;
+        case 'blocking':
+          row.worker = ev.thread;
+          next(isReceiver(ev.thread) ? 'block' : 'offl');
+          break;
+        case 'waiting':
+          next('wait');
+          break;
+        case 'resumed':
+          row.worker = ev.thread;
+          next('recv');
+          break;
+        case 'blocking-done':
+          next('recv');
+          break;
+        case 'done':
+          next(null);
+          row.done = now;
+          break;
       }
     }
 
@@ -438,8 +520,14 @@ const Factory = (() => {
       const W = cv.clientWidth;
       if (!W) return;
       this.now = now;
-      const LEFT = 84, RIGHT = 14, ROW = 20, TOP = 22, GAP = 14;
-      const loops = [...this.threads.keys()].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+      const LEFT = 84,
+        RIGHT = 14,
+        ROW = 20,
+        TOP = 22,
+        GAP = 14;
+      const loops = [...this.threads.keys()].sort((a, b) =>
+        a.localeCompare(b, 'en', { numeric: true }),
+      );
       while (loops.length < this.pool.size) loops.push(null);
       const count = this.count || 0;
       const HGT = TOP + count * ROW + GAP + loops.length * ROW + 6;
@@ -457,7 +545,7 @@ const Factory = (() => {
       g.font = '12px ui-monospace, monospace';
       g.textBaseline = 'middle';
       const max = Math.max(1.5, Math.ceil(now * 2 + 0.2) / 2);
-      const x = s => LEFT + (W - LEFT - RIGHT) * s / max;
+      const x = s => LEFT + ((W - LEFT - RIGHT) * s) / max;
       this.view = { LEFT, RIGHT, ROW, TOP, GAP, W, max, count, loops };
       const hot = this.hover ? this.hitRow(this.hover.y) : -1;
       if (hot >= 0) {
@@ -490,16 +578,25 @@ const Factory = (() => {
         const conn = row && this.conns.get(row.port);
         g.fillStyle = color('text');
         g.fillText(`#${n}${conn ? ' ' + conn.name : ''}`, 4, y + ROW / 2);
-        if (!row && !this.clientSends) continue;      // 서버가 아직 보내지 않은 요청
+        if (!row && !this.clientSends) continue; // 서버가 아직 보내지 않은 요청
         const sent = row ? row.sent : 0;
-        const read = row ? row.received ?? row.client ?? now : now;
+        const read = row ? (row.received ?? row.client ?? now) : now;
         if (read - sent > 0.03) bar(y, sent, read, color('border-strong'));
         if (!row) continue;
-        row.segs.forEach(s => bar(y, s.from, s.to ?? now, color(s.kind), s.kind === 'recv' ? '' : SEGMENT[s.kind]));
+        row.segs.forEach(s =>
+          bar(y, s.from, s.to ?? now, color(s.kind), s.kind === 'recv' ? '' : SEGMENT[s.kind]),
+        );
         const end = endOf(row);
         // 핸들러는 끝났지만 루프가 막혀 응답이 늦게 도착한 구간
-        if (row.done != null && end - row.done > 0.03) bar(y, row.done, end, color('border-strong'));
-        if (end != null) bar(y, Math.max(sent, end), Math.max(sent, end) + 0.001, color(row.failed ? 'block' : 'done'));
+        if (row.done != null && end - row.done > 0.03)
+          bar(y, row.done, end, color('border-strong'));
+        if (end != null)
+          bar(
+            y,
+            Math.max(sent, end),
+            Math.max(sent, end) + 0.001,
+            color(row.failed ? 'block' : 'done'),
+          );
       }
 
       loops.forEach((name, k) => {
@@ -509,13 +606,15 @@ const Factory = (() => {
         g.fillStyle = color('surface-2');
         g.fillRect(x(0), y + 3, x(now) - x(0), ROW - 6);
         if (!name) return;
-        this.rows.forEach(row => row.segs.forEach(s => {
-          if (s.thread !== name || s.kind === 'wait') return;
-          const to = s.to ?? now;
-          bar(y, s.from, to, color(s.kind === 'block' ? 'block' : 'done'), '#' + row.n);
-        }));
+        this.rows.forEach(row =>
+          row.segs.forEach(s => {
+            if (s.thread !== name || s.kind === 'wait') return;
+            const to = s.to ?? now;
+            bar(y, s.from, to, color(s.kind === 'block' ? 'block' : 'done'), '#' + row.n);
+          }),
+        );
       });
-      if (this.hover) this.showTip();      // 실험이 도는 동안에도 숫자가 따라 바뀐다
+      if (this.hover) this.showTip(); // 실험이 도는 동안에도 숫자가 따라 바뀐다
     }
 
     // ── 타임라인 툴팁 ──
@@ -535,18 +634,25 @@ const Factory = (() => {
 
     bindTimeline() {
       const cv = this.$('.ftime');
-      const redraw = () => { if (this.finished && this.now != null) this.drawTimeline(this.now); };
-      const leave = () => { if (Tip.owns(cv)) Tip.hide(); };
-      new ResizeObserver(redraw).observe(cv);      // 실험이 끝난 뒤 창 크기가 바뀌면 새 폭에 맞춰 다시 그린다
+      const redraw = () => {
+        if (this.finished && this.now != null) this.drawTimeline(this.now);
+      };
+      const leave = () => {
+        if (Tip.owns(cv)) Tip.hide();
+      };
+      // 실험이 끝난 뒤 창 크기가 바뀌면 새 폭에 맞춰 다시 그린다
+      new ResizeObserver(redraw).observe(cv);
       const at = e => {
         if (!this.view) return;
         const r = cv.getBoundingClientRect();
         this.hover = { x: e.clientX - r.left - cv.clientLeft, y: e.clientY - r.top - cv.clientTop };
-        redraw();                            // 도는 중이면 다음 프레임이 그린다
+        redraw(); // 도는 중이면 다음 프레임이 그린다
       };
       cv.addEventListener('pointermove', at);
       cv.addEventListener('pointerdown', at);
-      cv.addEventListener('pointerleave', e => { if (e.pointerType !== 'touch') leave(); });
+      cv.addEventListener('pointerleave', e => {
+        if (e.pointerType !== 'touch') leave();
+      });
       cv.addEventListener('blur', leave);
       cv.addEventListener('keydown', e => {
         const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
@@ -554,7 +660,8 @@ const Factory = (() => {
         e.preventDefault();
         const last = this.view.count + this.view.loops.length - 1;
         const k = this.hover ? Math.min(last, Math.max(0, this.hitRow(this.hover.y) + step)) : 0;
-        this.hover = { x: null, y: this.rowTop(k) + this.view.ROW / 2 };   // 키보드는 줄 전체를 고른다
+        // 키보드는 줄 전체를 고른다
+        this.hover = { x: null, y: this.rowTop(k) + this.view.ROW / 2 };
         redraw();
       });
     }
@@ -562,10 +669,17 @@ const Factory = (() => {
     /** 이 이벤트 루프를 from~to 사이에 멈춰 세운 다른 요청 번호들 */
     blockers(loop, from, to, self) {
       const list = [];
-      this.rows.forEach(row => row.segs.forEach(s => {
-        if (row.n !== self && s.kind === 'block' && s.thread === loop
-          && Math.min(to, s.to ?? this.now) - Math.max(from, s.from) > 0.03) list.push('#' + row.n);
-      }));
+      this.rows.forEach(row =>
+        row.segs.forEach(s => {
+          if (
+            row.n !== self &&
+            s.kind === 'block' &&
+            s.thread === loop &&
+            Math.min(to, s.to ?? this.now) - Math.max(from, s.from) > 0.03
+          )
+            list.push('#' + row.n);
+        }),
+      );
       return list;
     }
 
@@ -574,41 +688,91 @@ const Factory = (() => {
       const now = this.now;
       const list = [];
       const read = row.received ?? row.client ?? now;
-      if (read - row.sent > 0.001) list.push({ kind: 'unread', name: '서버가 읽기까지', color: 'border-strong', from: row.sent, to: read });
-      row.segs.forEach(s => list.push({ kind: s.kind, name: SEGMENT[s.kind], color: s.kind, from: s.from, to: s.to ?? now, thread: s.thread }));
+      if (read - row.sent > 0.001)
+        list.push({
+          kind: 'unread',
+          name: '서버가 읽기까지',
+          color: 'border-strong',
+          from: row.sent,
+          to: read,
+        });
+      row.segs.forEach(s =>
+        list.push({
+          kind: s.kind,
+          name: SEGMENT[s.kind],
+          color: s.kind,
+          from: s.from,
+          to: s.to ?? now,
+          thread: s.thread,
+        }),
+      );
       const end = endOf(row);
-      if (row.done != null && end - row.done > 0.001) list.push({ kind: 'late', name: '응답이 도착하기까지', color: 'border-strong', from: row.done, to: end });
+      if (row.done != null && end - row.done > 0.001)
+        list.push({
+          kind: 'late',
+          name: '응답이 도착하기까지',
+          color: 'border-strong',
+          from: row.done,
+          to: end,
+        });
       return list;
     }
 
     why(part, row) {
       const loop = short(row.loop);
-      const by = part.kind === 'unread' || part.kind === 'late' ? this.blockers(row.loop, part.from, part.to, row.n) : [];
+      const by =
+        part.kind === 'unread' || part.kind === 'late'
+          ? this.blockers(row.loop, part.from, part.to, row.n)
+          : [];
       const long = part.to - part.from > 0.1;
       switch (part.kind) {
         case 'unread':
-          if (by.length) return `${loop} 스레드가 ${by.join(', ')} 때문에 멈춰 있어 이 요청을 읽지 못했다.`;
-          return long ? '이 시간에 이벤트 루프는 멈춰 있지 않았다. 브라우저가 늦게 보냈는지는 네트워크 바의 "보내기 전 대기"에서 확인한다.' : '브라우저가 보낸 요청이 서버에 도착해 읽히기까지의 시간이다.';
-        case 'block': return `${short(part.thread)} 스레드가 멈춰 있다. ${this.pool.others}.`;
-        case 'wait': return '타이머만 등록해 두었다. 멈춰 있는 스레드가 없다.';
-        case 'offl': return `${short(part.thread)} 스레드가 대신 멈춰 있다. 이벤트 루프는 다른 요청을 받는다.`;
+          if (by.length)
+            return `${loop} 스레드가 ${by.join(', ')} 때문에 멈춰 있어 이 요청을 읽지 못했다.`;
+          return long
+            ? '이 시간에 이벤트 루프는 멈춰 있지 않았다. 브라우저가 늦게 보냈는지는 네트워크 ' +
+                '바의 "보내기 전 대기"에서 확인한다.'
+            : '브라우저가 보낸 요청이 서버에 도착해 읽히기까지의 시간이다.';
+        case 'block':
+          return `${short(part.thread)} 스레드가 멈춰 있다. ${this.pool.others}.`;
+        case 'wait':
+          return '타이머만 등록해 두었다. 멈춰 있는 스레드가 없다.';
+        case 'offl':
+          return `${short(part.thread)} 스레드가 대신 멈춰 있다. 이벤트 루프는 다른 요청을 받는다.`;
         case 'late':
-          if (by.length) return `처리는 끝났지만 ${loop} 스레드가 ${by.join(', ')} 때문에 멈춰 있어 응답을 보내지 못했다.`;
+          if (by.length)
+            return `처리는 끝났지만 ${loop} 스레드가 ${by.join(', ')} 때문에 ` +
+        '멈춰 있어 응답을 보내지 못했다.';
           return '처리가 끝난 뒤 브라우저가 응답을 다 받기까지의 시간이다.';
-        default: return `${short(part.thread)} 스레드가 요청을 받거나 응답을 만드는 구간이다.`;
+        default:
+          return `${short(part.thread)} 스레드가 요청을 받거나 응답을 만드는 구간이다.`;
       }
     }
 
     tipData(k) {
       const v = this.view;
-      const sec = this.hover.x == null ? null : (this.hover.x - v.LEFT) / (v.W - v.LEFT - v.RIGHT) * v.max;
-      const slack = 3 / (v.W - v.LEFT - v.RIGHT) * v.max;          // 아주 짧은 막대도 3px 안이면 고른다
-      const pick = list => sec == null ? null : list.find(p => sec >= p.from && sec <= p.to) || list.find(p => sec >= p.from - slack && sec <= p.to + slack);
+      const sec =
+        this.hover.x == null ? null : ((this.hover.x - v.LEFT) / (v.W - v.LEFT - v.RIGHT)) * v.max;
+      const slack = (3 / (v.W - v.LEFT - v.RIGHT)) * v.max; // 아주 짧은 막대도 3px 안이면 고른다
+      const pick = list =>
+        sec == null
+          ? null
+          : list.find(p => sec >= p.from && sec <= p.to) ||
+            list.find(p => sec >= p.from - slack && sec <= p.to + slack);
       const span = p => `${p.from.toFixed(2)} → ${p.to.toFixed(2)}초 (${Tip.time(p.to - p.from)})`;
 
       if (k < v.count) {
         const row = this.rows.get(k + 1);
-        if (!row) return { title: `#${k + 1}`, rows: [], notes: [this.clientSends ? '서버가 아직 이 요청을 읽지 않았다.' : '아직 보내지 않은 요청이다.'] };
+        if (!row)
+          return {
+            title: `#${k + 1}`,
+            rows: [],
+            notes: [
+              this.clientSends
+                ? '서버가 아직 이 요청을 읽지 않았다.'
+                : '아직 보내지 않은 요청이다.',
+            ],
+          };
         const list = this.parts(row);
         const on = pick(list);
         const conn = this.conns.get(row.port);
@@ -616,30 +780,62 @@ const Factory = (() => {
         const rows = list.map(p => [p.name, span(p), p.color, p === on]);
         if (end != null) rows.push(['전체', Tip.time(end - row.sent)]);
         // 가리킨 구간을 설명하고, 구간 밖이면 가장 긴 구간을 설명한다
-        const main = on || list.slice().sort((a, b) => (b.to - b.from) - (a.to - a.from))[0];
+        const main = on || list.slice().sort((a, b) => b.to - b.from - (a.to - a.from))[0];
         return {
-          title: [`#${row.n}`, conn && conn.name, row.loop && short(row.loop)].filter(Boolean).join(' · '),
+          title: [`#${row.n}`, conn && conn.name, row.loop && short(row.loop)]
+            .filter(Boolean)
+            .join(' · '),
           rows,
-          notes: row.failed ? ['요청이 실패했다.'] : main && row.loop ? [this.why(main, row)] : ['서버가 아직 이 요청을 읽지 않았다.'],
+          notes: row.failed
+            ? ['요청이 실패했다.']
+            : main && row.loop
+              ? [this.why(main, row)]
+              : ['서버가 아직 이 요청을 읽지 않았다.'],
         };
       }
 
       const name = v.loops[k - v.count];
-      if (!name) return { title: '쉬는 ' + this.pool.name, rows: [], notes: ['이번 실험에서 요청을 하나도 받지 않았다.'] };
+      if (!name)
+        return {
+          title: '쉬는 ' + this.pool.name,
+          rows: [],
+          notes: ['이번 실험에서 요청을 하나도 받지 않았다.'],
+        };
       const list = [];
-      this.rows.forEach(row => row.segs.forEach(s => {
-        if (s.thread === name && s.kind !== 'wait') list.push({ n: row.n, kind: s.kind, from: s.from, to: s.to ?? this.now });
-      }));
+      this.rows.forEach(row =>
+        row.segs.forEach(s => {
+          if (s.thread === name && s.kind !== 'wait')
+            list.push({ n: row.n, kind: s.kind, from: s.from, to: s.to ?? this.now });
+        }),
+      );
       const on = pick(list);
       const stop = list.filter(p => p.kind === 'block');
       const total = stop.reduce((a, p) => a + p.to - p.from, 0);
-      const rows = [['받은 요청', this.threads.get(name).count + '개'], ['멈춰 있던 시간', Tip.time(total), total ? 'block' : null, false]];
-      if (on) rows.push([`#${on.n} ${on.kind === 'block' ? '때문에 멈춤' : '처리'}`, span(on), on.kind === 'block' ? 'block' : 'done', true]);
+      const rows = [
+        ['받은 요청', this.threads.get(name).count + '개'],
+        ['멈춰 있던 시간', Tip.time(total), total ? 'block' : null, false],
+      ];
+      if (on)
+        rows.push([
+          `#${on.n} ${on.kind === 'block' ? '때문에 멈춤' : '처리'}`,
+          span(on),
+          on.kind === 'block' ? 'block' : 'done',
+          true,
+        ]);
       return {
         title: `${this.pool.name} ${short(name)}`,
         rows,
-        notes: [on && on.kind === 'block' ? '이 시간 동안 이 스레드가 맡은 다른 요청은 읽히지 않는다.'
-          : on ? '요청을 받거나 응답을 만드는 짧은 작업이다.' : sec == null ? (total ? '멈춰 있는 동안에는 다른 요청을 받지 못했다.' : '한 번도 멈추지 않았다.') : '이때는 할 일이 없어 쉬고 있었다. 새 요청이 오면 바로 받을 수 있다.'],
+        notes: [
+          on && on.kind === 'block'
+            ? '이 시간 동안 이 스레드가 맡은 다른 요청은 읽히지 않는다.'
+            : on
+              ? '요청을 받거나 응답을 만드는 짧은 작업이다.'
+              : sec == null
+                ? total
+                  ? '멈춰 있는 동안에는 다른 요청을 받지 못했다.'
+                  : '한 번도 멈추지 않았다.'
+                : '이때는 할 일이 없어 쉬고 있었다. 새 요청이 오면 바로 받을 수 있다.',
+        ],
       };
     }
 
@@ -653,24 +849,41 @@ const Factory = (() => {
       }
       const r = cv.getBoundingClientRect();
       const x = this.hover.x == null ? this.view.LEFT + 40 : this.hover.x;
-      Tip.show(r.left + x, r.top + (this.hover.x == null ? this.rowTop(k) + this.view.ROW / 2 : this.hover.y), this.tipData(k), cv, () => {
-        this.hover = null;
-        if (this.finished) this.drawTimeline(this.now);
-      });
+      Tip.show(
+        r.left + x,
+        r.top + (this.hover.x == null ? this.rowTop(k) + this.view.ROW / 2 : this.hover.y),
+        this.tipData(k),
+        cv,
+        () => {
+          this.hover = null;
+          if (this.finished) this.drawTimeline(this.now);
+        },
+      );
     }
 
     renderTable() {
       const box = this.$('.ftable');
       box.innerHTML = '';
-      const sec = v => v == null ? '-' : v.toFixed(2) + '초';
-      [...this.rows.values()].sort((a, b) => a.n - b.n).forEach(row => {
-        const conn = this.conns.get(row.port);
-        const end = endOf(row);
-        Lab.record(box, ['요청', '연결', this.pool.name, '실행 스레드', '서버가 읽기까지', '응답까지', '결과'], [
-          '#' + row.n, conn ? conn.name.replace('연결 ', '') : '-', row.loop ? short(row.loop) : '-', row.worker ? short(row.worker) : '-',
-          row.received == null ? '-' : sec(Math.max(0, row.received - row.sent)), end == null ? '-' : sec(end - row.sent),
-          row.failed ? '실패' : end == null ? '미완료' : '완료']);
-      });
+      const sec = v => (v == null ? '-' : v.toFixed(2) + '초');
+      [...this.rows.values()]
+        .sort((a, b) => a.n - b.n)
+        .forEach(row => {
+          const conn = this.conns.get(row.port);
+          const end = endOf(row);
+          Lab.record(
+            box,
+            ['요청', '연결', this.pool.name, '실행 스레드', '서버가 읽기까지', '응답까지', '결과'],
+            [
+              '#' + row.n,
+              conn ? conn.name.replace('연결 ', '') : '-',
+              row.loop ? short(row.loop) : '-',
+              row.worker ? short(row.worker) : '-',
+              row.received == null ? '-' : sec(Math.max(0, row.received - row.sent)),
+              end == null ? '-' : sec(end - row.sent),
+              row.failed ? '실패' : end == null ? '미완료' : '완료',
+            ],
+          );
+        });
     }
 
     /** 브라우저가 응답을 다 받았을 때 (서버 방송이 늦게 와도 완료로 표시) */
@@ -700,26 +913,37 @@ const Factory = (() => {
       this.drawTimeline(total);
       this.renderTable();
       const perThread = {};
-      this.received.forEach(ev => perThread[short(ev.thread)] = (perThread[short(ev.thread)] || 0) + 1);
+      this.received.forEach(
+        ev => (perThread[short(ev.thread)] = (perThread[short(ev.thread)] || 0) + 1),
+      );
       const summary = {
         total,
-        connections: heard ? this.conns.size : null,   // 방송을 하나도 못 받았으면 셀 수 없다
+        connections: heard ? this.conns.size : null, // 방송을 하나도 못 받았으면 셀 수 없다
         protocol: this.protocol || '?',
         perThread,
       };
       // 끝까지 한 번도 쓰이지 않은 이벤트 루프는 유휴로 표시 (한쪽만 바빴다는 것이 한눈에 보이게)
       this.ghosts.forEach(g => {
         g.querySelector('.tname').textContent = '다른 ' + this.pool.name;
-        g.querySelector('.tstate').textContent = heard ? '실험 내내 쉬었음 · 받은 요청 0개' : '알 수 없음';
+        g.querySelector('.tstate').textContent = heard
+          ? '실험 내내 쉬었음 · 받은 요청 0개'
+          : '알 수 없음';
       });
-      const threadText = Object.entries(perThread).map(([k, v]) => `${k} ${v}개`).join(', ') || '없음';
+      const threadText =
+        Object.entries(perThread)
+          .map(([k, v]) => `${k} ${v}개`)
+          .join(', ') || '없음';
       const box = this.$('.fsum');
       box.style.display = 'block';
-      box.textContent = `전체 ${total.toFixed(1)}초 · ` + (heard
-        ? `프로토콜 ${summary.protocol} · 연결 ${summary.connections}개 · ${this.pool.name}별 받은 요청: ${threadText}`
-        : status.cls === 'on' ? '서버가 받은 요청 없음'
-        : '현황판 방송을 받지 못해 연결과 이벤트 루프는 알 수 없음')
-        + (extra ? '\n' + extra : '');
+      box.textContent =
+        `전체 ${total.toFixed(1)}초 · ` +
+        (heard
+          ? `프로토콜 ${summary.protocol} · 연결 ${summary.connections}개 ` +
+          `· ${this.pool.name}별 받은 요청: ${threadText}`
+          : status.cls === 'on'
+            ? '서버가 받은 요청 없음'
+            : '현황판 방송을 받지 못해 연결과 이벤트 루프는 알 수 없음') +
+        (extra ? '\n' + extra : '');
       return summary;
     }
   }
@@ -733,22 +957,29 @@ const Factory = (() => {
     const run = board.begin({ title, count });
     const t0 = performance.now();
     const failed = [];
-    await Promise.all(Array.from({ length: count }, (_, k) => k + 1).map(async n => {
-      const sep = url.includes('?') ? '&' : '?';
-      try {
-        const res = await fetch(`${url}${sep}run=${run}&n=${n}`, { cache: 'no-store' });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        await res.json();
-        board.clientDone(n, true);
-      } catch (e) {
-        failed.push(`#${n}: ${e.message}`);
-        board.clientDone(n, false);
-      }
-    }));
+    await Promise.all(
+      Array.from({ length: count }, (_, k) => k + 1).map(async n => {
+        const sep = url.includes('?') ? '&' : '?';
+        try {
+          const res = await fetch(`${url}${sep}run=${run}&n=${n}`, { cache: 'no-store' });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          await res.json();
+          board.clientDone(n, true);
+        } catch (e) {
+          failed.push(`#${n}: ${e.message}`);
+          board.clientDone(n, false);
+        }
+      }),
+    );
     const total = (performance.now() - t0) / 1000;
     await board.settled();
-    const summary = board.finish(failed.length
-      ? `⚠ 실패 ${failed.length}개 (${failed[0]}). 다른 포트라면 위 '준비 점검'에서 인증서를 수락했는지 확인하세요.` : '', total);
+    const summary = board.finish(
+      failed.length
+        ? `⚠ 실패 ${failed.length}개 (${failed[0]}). ` +
+          "다른 포트라면 위 '준비 점검'에서 인증서를 수락했는지 확인하세요."
+        : '',
+      total,
+    );
     return { failed, summary };
   }
 
@@ -759,7 +990,9 @@ const Factory = (() => {
   async function remote(board, { title, url, count, sender, note, pool }) {
     const run = board.begin({ title, count, sender, pool, clientSends: false });
     try {
-      const res = await fetch(`${url}${url.includes('?') ? '&' : '?'}run=${run}`, { cache: 'no-store' });
+      const res = await fetch(`${url}${url.includes('?') ? '&' : '?'}run=${run}`, {
+        cache: 'no-store',
+      });
       if (!res.ok) throw new Error(`HTTP ${res.status} (서버 로그 확인)`);
       const body = await res.json();
       await board.settled();
@@ -772,10 +1005,21 @@ const Factory = (() => {
 
   /** 실험별 실행 기록 표에 한 줄 추가 (현황판은 다음 실행 때 지워지므로 비교용으로 남긴다) */
   function history(box, title, summary, error) {
-    Lab.record(box, ['실험', '모두 끝난 시간', '연결 수', '이벤트 루프별 받은 요청', '결과'], [title,
-      summary ? summary.total.toFixed(1) + '초' : '-', summary && summary.connections != null ? summary.connections + '개' : '-',
-      summary ? Object.entries(summary.perThread).map(([k, v]) => `${k}: ${v}`).join(' / ') || '-' : '-',
-      error ? '실패 · ' + error : '성공']);
+    Lab.record(
+      box,
+      ['실험', '모두 끝난 시간', '연결 수', '이벤트 루프별 받은 요청', '결과'],
+      [
+        title,
+        summary ? summary.total.toFixed(1) + '초' : '-',
+        summary && summary.connections != null ? summary.connections + '개' : '-',
+        summary
+          ? Object.entries(summary.perThread)
+              .map(([k, v]) => `${k}: ${v}`)
+              .join(' / ') || '-'
+          : '-',
+        error ? '실패 · ' + error : '성공',
+      ],
+    );
   }
 
   // ── 5. 페이지의 현황판 ─────────────────────────────────────
@@ -792,7 +1036,8 @@ const Factory = (() => {
   /**
    * 실험 버튼 하나를 실행하고 결과를 out 칸의 표에 남긴다. 도는 동안 버튼은 현황판이 잠근다.
    * sender를 주면 서버가 요청을 보내는 실험(remote), 없으면 브라우저가 보내는 실험(burst)이다.
-   * pool은 요청을 받는 스레드가 이벤트 루프가 아닐 때만 준다. url은 Promise여도 된다. record를 주면 실행 기록 표 대신 그 함수로 남긴다
+   * pool은 요청을 받는 스레드가 이벤트 루프가 아닐 때만 준다. url은 Promise여도 된다. record를
+   * 주면 실행 기록 표 대신 그 함수로 남긴다
    */
   async function run(btn, { out, title, url, count, sender, note, pool, record = history }) {
     page.mount(btn.closest('section').querySelector('.board-slot'));

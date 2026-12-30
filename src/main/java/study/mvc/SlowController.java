@@ -24,7 +24,8 @@ public class SlowController {
     public Result slow(@RequestParam(name = "run", defaultValue = "") String run,
                        @RequestParam(name = "n", defaultValue = "0") int n,
                        HttpServletRequest request) throws InterruptedException {
-        MonitorHub.Tag tag = new MonitorHub.Tag(run, n, request.getProtocol(), request.getRemotePort(), PATH);
+        MonitorHub.Tag tag = new MonitorHub.Tag(
+                run, n, request.getProtocol(), request.getRemotePort(), PATH);
         String received = Thread.currentThread().getName();
         hub.emit(tag, "received");
         hub.emit(tag, "blocking");

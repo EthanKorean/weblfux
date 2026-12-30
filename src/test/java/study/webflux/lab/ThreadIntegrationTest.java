@@ -22,19 +22,25 @@ import reactor.netty.resources.ConnectionProvider;
 import reactor.netty.resources.LoopResources;
 
 /**
- * 실제 서버(Netty)를 띄워서 어느 스레드가 일하는지 확인합니다. 화면의 실험 1·6이 말하는 내용 그대로입니다.
- * 클라이언트는 서버와 다른 스레드 풀을 써야 합니다. 같은 풀(2개)을 쓰면 서버가 블로킹될 때 클라이언트도 멈춥니다.
+ * 실제 서버(Netty)를 띄워서 어느 스레드가 일하는지 확인합니다. 화면의 실험 1·6이 말하는 내용
+ * 그대로입니다.
+ * 클라이언트는 서버와 다른 스레드 풀을 써야 합니다. 같은 풀(2개)을 쓰면 서버가 블로킹될 때
+ * 클라이언트도 멈춥니다.
  */
-// HTTP/2·3 서버(고정 포트 8002 등)는 이 테스트와 상관없어 끄고, 현황판 방송은 남는 포트를 쓴다 (실행 중인 앱과 포트가 겹치지 않게)
-@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {"study.tls.enabled=false", "study.monitor.port=0"})
+// HTTP/2·3 서버(고정 포트 8002 등)는 이 테스트와 상관없어 끄고, 현황판 방송은 남는 포트를 쓴다
+// (실행 중인 앱과 포트가 겹치지 않게)
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
+        properties = {"study.tls.enabled=false", "study.monitor.port=0"})
 class ThreadIntegrationTest {
 
     static {
-        // reactor-netty가 처음 초기화되기 전에, 서버·클라이언트 생성보다 먼저 설정해야 함 (아래 필드보다 위에 둘 것)
+        // reactor-netty가 처음 초기화되기 전에, 서버·클라이언트 생성보다 먼저 설정해야 함 (아래
+        // 필드보다 위에 둘 것)
         System.setProperty("reactor.netty.ioWorkerCount", "2");
     }
 
-    // 클라이언트는 서버와 다른 스레드 풀 + 연결 재사용 없음(매 요청 새 연결)으로 고정해 결과가 흔들리지 않게 함
+    // 클라이언트는 서버와 다른 스레드 풀 + 연결 재사용 없음(매 요청 새 연결)으로
+    // 고정해 결과가 흔들리지 않게 함
     static final LoopResources CLIENT_LOOPS = LoopResources.create("test-client", 2, true);
 
     @LocalServerPort
@@ -58,7 +64,8 @@ class ThreadIntegrationTest {
 
     private Flux<LabController.Result> call(String path, int times) {
         return Flux.range(1, times)
-                .flatMap(n -> client.get().uri("/api/" + path).retrieve().bodyToMono(LabController.Result.class));
+                .flatMap(n -> client.get().uri("/api/" + path).retrieve()
+                        .bodyToMono(LabController.Result.class));
     }
 
     private List<LabController.Result> callAll(String path, int times) {

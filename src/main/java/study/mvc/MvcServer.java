@@ -32,7 +32,9 @@ import study.webflux.monitor.MonitorHub;
  */
 public class MvcServer implements SmartLifecycle {
 
-    /** 요청을 처리하는 스레드. Tomcat의 기본값은 최대 200개인데, 요청 12개로도 차이가 보이게 줄였다 */
+    /**
+     * 요청을 처리하는 스레드. Tomcat의 기본값은 최대 200개인데, 요청 12개로도 차이가 보이게 줄였다
+     */
     public enum Threads { FOUR, TWELVE, VIRTUAL }
 
     @EnableWebMvc
@@ -82,7 +84,8 @@ public class MvcServer implements SmartLifecycle {
             case FOUR -> maxThreads(connector, 4);
             case TWELVE -> maxThreads(connector, 12);
             // Spring Boot에서 spring.threads.virtual.enabled=true로 켰을 때와 같은 설정
-            case VIRTUAL -> connector.getProtocolHandler().setExecutor(new VirtualThreadExecutor("tomcat-handler-"));
+            case VIRTUAL -> connector.getProtocolHandler().setExecutor(
+                    new VirtualThreadExecutor("tomcat-handler-"));
         }
         return connector;
     }
@@ -95,7 +98,8 @@ public class MvcServer implements SmartLifecycle {
     private AnnotationConfigWebApplicationContext springMvc() {
         AnnotationConfigWebApplicationContext context = new AnnotationConfigWebApplicationContext();
         context.register(WebConfig.class, SlowController.class);
-        context.addBeanFactoryPostProcessor(factory -> factory.registerSingleton("monitorHub", hub));
+        context.addBeanFactoryPostProcessor(
+                factory -> factory.registerSingleton("monitorHub", hub));
         return context;
     }
 

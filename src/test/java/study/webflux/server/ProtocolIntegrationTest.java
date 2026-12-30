@@ -39,7 +39,8 @@ import study.webflux.monitor.MonitorHub;
  * 포트는 모두 0(남는 포트)이라 실행 중인 앱과 겹치지 않습니다. openssl이 없으면 건너뜁니다.
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
-        "study.tls.h2-port=0", "study.tls.h1-port=0", "study.monitor.port=0", "study.monitor.tls-port=0"})
+        "study.tls.h2-port=0", "study.tls.h1-port=0",
+        "study.monitor.port=0", "study.monitor.tls-port=0"})
 class ProtocolIntegrationTest {
 
     static {
@@ -56,7 +57,8 @@ class ProtocolIntegrationTest {
 
     @BeforeAll
     static void needOpenssl() throws Exception {
-        boolean openssl = new ProcessBuilder("sh", "-c", "command -v openssl").start().waitFor() == 0;
+        boolean openssl = new ProcessBuilder("sh", "-c", "command -v openssl")
+                .start().waitFor() == 0;
         assumeTrue(openssl, "openssl이 없어 HTTP/2·3 테스트를 건너뜀");
     }
 
@@ -123,7 +125,8 @@ class ProtocolIntegrationTest {
     @Test
     void HTTP2는_연결_하나로_동시에_처리한다() {
         long start = System.nanoTime();
-        List<Seen> seen = callAll(h2Client(), "https://localhost:" + servers.h2Port() + "/api/proto/delay", 6);
+        List<Seen> seen = callAll(h2Client(),
+                "https://localhost:" + servers.h2Port() + "/api/proto/delay", 6);
         double seconds = (System.nanoTime() - start) / 1e9;
 
         assertThat(seen).hasSize(6).allMatch(s -> s.protocol().equals("HTTP/2.0"));
@@ -135,7 +138,8 @@ class ProtocolIntegrationTest {
     @Test
     void HTTP2_블로킹은_이벤트루프_하나에_몰린다() {
         long start = System.nanoTime();
-        List<Seen> seen = callAll(h2Client(), "https://localhost:" + servers.h2Port() + "/api/proto/blocking", 3);
+        List<Seen> seen = callAll(h2Client(),
+                "https://localhost:" + servers.h2Port() + "/api/proto/blocking", 3);
         double seconds = (System.nanoTime() - start) / 1e9;
 
         assertThat(seen).hasSize(3);
@@ -150,7 +154,8 @@ class ProtocolIntegrationTest {
                 .runOn(CLIENT_LOOPS)
                 .secure(spec -> spec.sslContext(Http11SslContextSpec.forClient()
                         .configure(b -> b.trustManager(InsecureTrustManagerFactory.INSTANCE))));
-        List<Seen> seen = callAll(h1, "https://localhost:" + servers.h1Port() + "/api/proto/whoami", 1);
+        List<Seen> seen = callAll(h1,
+                "https://localhost:" + servers.h1Port() + "/api/proto/whoami", 1);
         assertThat(seen.get(0).protocol()).isEqualTo("HTTP/1.1");
     }
 
@@ -159,8 +164,10 @@ class ProtocolIntegrationTest {
     @Test
     void HTTP3_요청은_UDP_소켓을_맡은_이벤트루프_하나가_받는다() throws Exception {
         assertThat(servers.h3Port()).as("HTTP/3 서버: " + servers.problem()).isPositive();
-        HttpClient plain = HttpClient.create(ConnectionProvider.newConnection()).runOn(CLIENT_LOOPS);
-        String json = plain.get().uri("http://localhost:" + mainPort + "/api/proto/h3-self-test?count=3")
+        HttpClient plain = HttpClient.create(ConnectionProvider.newConnection())
+                .runOn(CLIENT_LOOPS);
+        String json = plain.get()
+                .uri("http://localhost:" + mainPort + "/api/proto/h3-self-test?count=3")
                 .responseSingle((res, body) -> body.asString())
                 .block(Duration.ofSeconds(20));
         var result = JSON.readTree(json);
@@ -182,8 +189,10 @@ class ProtocolIntegrationTest {
         List<MonitorHub.Event> events = new ArrayList<>();
         var subscription = hub.events().filter(e -> "t1".equals(e.run())).subscribe(events::add);
         try {
-            HttpClient plain = HttpClient.create(ConnectionProvider.newConnection()).runOn(CLIENT_LOOPS);
-            plain.get().uri("http://localhost:" + mainPort + "/api/non-blocking?run=t1&n=1")
+            HttpClient plain = HttpClient.create(ConnectionProvider.newConnection())
+                .runOn(CLIENT_LOOPS);
+            plain.get()
+                .uri("http://localhost:" + mainPort + "/api/non-blocking?run=t1&n=1")
                     .responseSingle((res, body) -> body.asString())
                     .block(Duration.ofSeconds(10));
             Mono.delay(Duration.ofMillis(200)).block();   // done은 응답을 보낸 직후에 방송됨

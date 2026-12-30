@@ -18,8 +18,10 @@ function show(btn, path, outId, format) {
 
 const toTable = (btn, path, ...rest) => Lab.toTable(btn, '/api/' + path, ...rest);
 
-const runMono = btn => toTable(btn, 'mono', 'out-mono', ['receivedBy', 'finishedBy', '스레드 변경'],
-  r => [[r.receivedBy, r.finishedBy, r.receivedBy === r.finishedBy ? '바뀌지 않음' : '바뀜']]);
+const runMono = btn =>
+  toTable(btn, 'mono', 'out-mono', ['receivedBy', 'finishedBy', '스레드 변경'], r => [
+    [r.receivedBy, r.finishedBy, r.receivedBy === r.finishedBy ? '바뀌지 않음' : '바뀜'],
+  ]);
 
 const runText = (btn, path, outId) => show(btn, path, outId, res => res.text());
 
@@ -34,7 +36,7 @@ function runFlux(btn) {
   let finished = false;
   // 서버가 5개를 모두 보낸 뒤 done 이벤트를 보냄. 이것을 받아야 정상 종료
   source.addEventListener('done', () => {
-    finished = received === FLUX_COUNT;   // done이 와도 다 받았는지 확인
+    finished = received === FLUX_COUNT; // done이 와도 다 받았는지 확인
     source.close();
     if (!finished) add('실패', `${received}/${FLUX_COUNT}개만 받음`);
     btn.disabled = false;
@@ -52,40 +54,84 @@ function runFlux(btn) {
 }
 
 // 6개를 동시에 보내고 현황판에 그림
-const runMany = (btn, path, outId) => Factory.run(btn, { out: outId, title: `/api/${path} × 6`, url: `/api/${path}`, count: 6 });
+const runMany = (btn, path, outId) =>
+  Factory.run(btn, { out: outId, title: `/api/${path} × 6`, url: `/api/${path}`, count: 6 });
 
 /** 실험 0: 서버가 같은 요청 12개를 Spring MVC 또는 WebFlux에 보낸다 */
 const TOMCAT = (name, size) => ({ name, size, others: '빈 스레드가 없으면 다른 요청은 기다린다' });
-const compare = (btn, server, label, pool) => Factory.run(btn, {
-  out: 'out-compare', title: label, count: 12, sender: '이 서버 (WebClient)', url: '/api/compare/' + server, pool,
-  note: r => `요청을 받은 스레드 ${r.threads}개 · 그중 멈춰서 기다린 스레드 ${r.blocked}개`,
-  record: (out, title, summary, error, r) => Lab.record(out, ['서버', '모두 끝난 시간', '요청을 받은 스레드', '멈춰서 기다린 스레드'],
-    error ? [title, '요청 실패', error, '-'] : [title, summary.total.toFixed(1) + '초', r.threads + '개', r.blocked + '개']),
-});
+const compare = (btn, server, label, pool) =>
+  Factory.run(btn, {
+    out: 'out-compare',
+    title: label,
+    count: 12,
+    sender: '이 서버 (WebClient)',
+    url: '/api/compare/' + server,
+    pool,
+    note: r => `요청을 받은 스레드 ${r.threads}개 · 그중 멈춰서 기다린 스레드 ${r.blocked}개`,
+    record: (out, title, summary, error, r) =>
+      Lab.record(
+        out,
+        ['서버', '모두 끝난 시간', '요청을 받은 스레드', '멈춰서 기다린 스레드'],
+        error
+          ? [title, '요청 실패', error, '-']
+          : [title, summary.total.toFixed(1) + '초', r.threads + '개', r.blocked + '개'],
+      ),
+  });
 
 // ── 심화 (8~11단계) ─────────────────────────────────────────────
 
 /** 실험 7: 서버가 API를 6번 호출한다. 호출은 서버가 하므로 현황판에서 본다 */
-const fanOut = (btn, operator, label) => Factory.run(btn, {
-  out: 'out-fan', title: label, count: 6, sender: '이 서버 (WebClient)', url: '/api/advanced/fan-out/' + operator,
-  note: r => '결과가 나온 순서: ' + r.order.join(', '),
-  record: (out, title, summary, error, body) => Lab.record(out, ['연산자', '모두 끝난 시간', '결과가 나온 순서'],
-    error ? [title, '요청 실패', error] : [title, summary.total.toFixed(1) + '초', body.order.join(', ')]),
-});
+const fanOut = (btn, operator, label) =>
+  Factory.run(btn, {
+    out: 'out-fan',
+    title: label,
+    count: 6,
+    sender: '이 서버 (WebClient)',
+    url: '/api/advanced/fan-out/' + operator,
+    note: r => '결과가 나온 순서: ' + r.order.join(', '),
+    record: (out, title, summary, error, body) =>
+      Lab.record(
+        out,
+        ['연산자', '모두 끝난 시간', '결과가 나온 순서'],
+        error
+          ? [title, '요청 실패', error]
+          : [title, summary.total.toFixed(1) + '초', body.order.join(', ')],
+      ),
+  });
 
 // 실험 8
-const pressure = (btn, mode, label) => toTable(btn, 'advanced/backpressure/' + mode, 'out-pressure',
-  ['넘친 데이터', '처리한 번호', '그동안 나온 데이터', '걸린 시간', '결과'],
-  r => [[label, r.handled.join(', ') || '없음', r.made + '개', (r.elapsedMs / 1000).toFixed(2) + '초', r.error ? '오류 · ' + r.error : '5개 처리']]);
+const pressure = (btn, mode, label) =>
+  toTable(
+    btn,
+    'advanced/backpressure/' + mode,
+    'out-pressure',
+    ['넘친 데이터', '처리한 번호', '그동안 나온 데이터', '걸린 시간', '결과'],
+    r => [
+      [
+        label,
+        r.handled.join(', ') || '없음',
+        r.made + '개',
+        (r.elapsedMs / 1000).toFixed(2) + '초',
+        r.error ? '오류 · ' + r.error : '5개 처리',
+      ],
+    ],
+  );
 
 // 실험 9
 const retry = (btn, api) => {
   clearOut('out-retry');
-  return toTable(btn, 'advanced/retry/' + api, 'out-retry', ['시도', '시작한 시각', '결과'],
-    r => [...r.attempts.map(a => [a.n + '번째', (a.startedMs / 1000).toFixed(2) + '초', a.outcome]),
-      ['최종 결과', (r.elapsedMs / 1000).toFixed(2) + '초', r.result]]);
+  return toTable(btn, 'advanced/retry/' + api, 'out-retry', ['시도', '시작한 시각', '결과'], r => [
+    ...r.attempts.map(a => [a.n + '번째', (a.startedMs / 1000).toFixed(2) + '초', a.outcome]),
+    ['최종 결과', (r.elapsedMs / 1000).toFixed(2) + '초', r.result],
+  ]);
 };
 
 // 실험 10
-const carry = btn => toTable(btn, 'advanced/context', 'out-context', ['값을 넣은 스레드', '값을 읽은 스레드', 'ThreadLocal', 'Context'],
-  r => [[r.setThread, r.readThread, r.threadLocal ?? '없음 (null)', r.context]]);
+const carry = btn =>
+  toTable(
+    btn,
+    'advanced/context',
+    'out-context',
+    ['값을 넣은 스레드', '값을 읽은 스레드', 'ThreadLocal', 'Context'],
+    r => [[r.setThread, r.readThread, r.threadLocal ?? '없음 (null)', r.context]],
+  );
